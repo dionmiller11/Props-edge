@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>NFL Props Edge Finder</title>
-<!-- v=12 -->
+<!-- v=13 -->
 <style>
   :root {
     --bg:#0a0f1a;--surface:#111827;--surface2:#1a2233;--border:#1e2d45;
@@ -1846,10 +1846,11 @@ const ESPN_LABEL_TO_PROP = {
 };
 
 async function runAutoGrade() {
-  const today = new Date().toISOString().split('T')[0];
-  // Check yesterday and today
-  const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-  const datesToCheck = [yesterday, today];
+  // Check last 7 days for any ungraded snapshots
+  const datesToCheck = [];
+  for (let i = 7; i >= 0; i--) {
+    datesToCheck.push(new Date(Date.now() - i * 86400000).toISOString().split('T')[0]);
+  }
 
   let grading;
   try { grading = JSON.parse(localStorage.getItem(GRADE_KEY) || '{}'); } catch(e) { grading = {}; }
