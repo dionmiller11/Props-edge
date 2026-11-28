@@ -622,9 +622,33 @@ const _urlParams = new URLSearchParams(window.location.search);
 const _urlToken = _urlParams.get('token')||_urlParams.get('lmToken');
 if(_urlToken){ try{localStorage.setItem('lmToken',_urlToken);}catch(e){} }
 
-['lmToken','oddsApiKey','mseCookie'].forEach(k=>{const v=getStored(k);if(v){const el=document.getElementById(k);if(el)el.value=v;updateStatus(k,true);}});
+const _WORKER = 'https://line-monitor.dion-miller11.workers.dev';
+// Load keys from KV on startup (cross-device sync), then fill from localStorage
+(async function initKeys(){
+  try {
+    const r = await fetch(_WORKER + '/settings/load');
+    if (r.ok) {
+      const d = await r.json();
+      if (d.ok && d.settings) {
+        Object.entries(d.settings).forEach(([k,v]) => {
+          if (!v) return;
+          // Only set in localStorage if not already set locally (local wins)
+          const local = getStored(k);
+          if (!local && v) { try{localStorage.setItem(k,v);}catch(e){} }
+        });
+      }
+    }
+  } catch(e) { console.warn('Settings load:', e.message); }
+  ['lmToken','oddsApiKey','mseCookie'].forEach(k=>{const v=getStored(k);if(v){const el=document.getElementById(k);if(el)el.value=v;updateStatus(k,true);}});
+})();
 
-function saveKey(k,v){const clean=v.replace(/[^\x00-\x7F]/g,'').trim();try{localStorage.setItem(k,clean);}catch(e){}updateStatus(k,!!clean);}
+function saveKey(k,v){
+  const clean=v.replace(/[^\x00-\x7F]/g,'').trim();
+  try{localStorage.setItem(k,clean);}catch(e){}
+  updateStatus(k,!!clean);
+  // Sync to KV for cross-device access
+  fetch(_WORKER + '/settings/save', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:k,value:clean})}).catch(()=>{});
+}
 function updateStatus(k,ok){
   if(k==='lmToken'){const el=document.getElementById('lmStatus');el.textContent=ok?'CONNECTED':'NOT SET';el.className='api-status '+(ok?'connected':'missing');}
   if(k==='oddsApiKey'){const el=document.getElementById('oddsStatus');el.textContent=ok?'CONNECTED':'NOT SET';el.className='api-status '+(ok?'connected':'missing');}

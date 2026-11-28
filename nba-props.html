@@ -207,8 +207,25 @@ var TAB_TITLES={all:'🏀 ALL NBA PROPS',hitter:'🏀 ALL PROPS',pitcher:'',hits
 var today=new Date(),todayStr=today.toISOString().split('T')[0];
 var allData=[],activeTab='all',edgeOnly=false,parlayLegs=[];
 document.getElementById('dateBadge').textContent=today.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
-['oddsApiKey','mseCookie'].forEach(k=>{const v=getStored(k);if(v){const el=document.getElementById(k);if(el)el.value=v;updateStatus(k,true);}});
-function saveKey(k,v){try{localStorage.setItem(k,v.trim());}catch(e){}updateStatus(k,!!v.trim());}
+const _WORKER = 'https://line-monitor.dion-miller11.workers.dev';
+// Load keys from KV on startup so Odds API key syncs from Mac → iPhone
+(async function initKeys(){
+  try {
+    const r = await fetch(_WORKER + '/settings/load');
+    if (r.ok) {
+      const d = await r.json();
+      if (d.ok && d.settings) {
+        Object.entries(d.settings).forEach(([k,v]) => {
+          if (!v) return;
+          const local = getStored(k);
+          if (!local && v) { try{localStorage.setItem(k,v);}catch(e){} }
+        });
+      }
+    }
+  } catch(e) { console.warn('Settings load:', e.message); }
+  ['oddsApiKey','mseCookie'].forEach(k=>{const v=getStored(k);if(v){const el=document.getElementById(k);if(el)el.value=v;updateStatus(k,true);}});
+})();
+function saveKey(k,v){try{localStorage.setItem(k,v.trim());}catch(e){}updateStatus(k,!!v.trim());fetch(_WORKER+'/settings/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:k,value:v.trim()})}).catch(()=>{});}
 function updateStatus(k,ok){if(k==='lmToken'){const el=document.getElementById('lmStatus');el.textContent=ok?'CONNECTED':'NOT SET';el.className='api-status '+(ok?'connected':'missing');}if(k==='oddsApiKey'){const el=document.getElementById('oddsStatus');el.textContent=ok?'CONNECTED':'NOT SET';el.className='api-status '+(ok?'connected':'missing');}if(k==='mseCookie'){const el=document.getElementById('mseStatus');if(el){el.textContent=ok?'READY':'NOT SET';el.className='api-status '+(ok?'connected':'missing');}}}
 function switchTab(tab){activeTab=tab;document.querySelectorAll('.tab').forEach(t=>{const oc=t.getAttribute('onclick')||'';t.classList.toggle('active',oc.includes("'"+tab+"'"));});const isSGP=tab==='sgp';const sp=document.getElementById('sgpPanel');const tw=document.querySelector('.table-wrap');if(sp)sp.style.display=isSGP?'block':'none';if(tw)tw.style.display=isSGP?'none':'block';if(!isSGP)renderTable();}
 function toggleEdge(el){edgeOnly=!edgeOnly;el.classList.toggle('active',edgeOnly);renderTable();}
