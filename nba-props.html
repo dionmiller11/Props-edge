@@ -217,8 +217,8 @@ const _WORKER = 'https://line-monitor.dion-miller11.workers.dev';
       if (d.ok && d.settings) {
         Object.entries(d.settings).forEach(([k,v]) => {
           if (!v) return;
-          const local = getStored(k);
-          if (!local && v) { try{localStorage.setItem(k,v);}catch(e){} }
+          // Always overwrite with KV value if KV has something (KV is source of truth)
+          try{localStorage.setItem(k,v);}catch(e){}
         });
       }
     }
