@@ -1838,6 +1838,37 @@ async function handleRequest(request, env) {
     } catch(e) { return new Response(JSON.stringify({ ok: false, error: e.message }), { headers: cors }); }
   }
 
+  // ── GENERIC SETTINGS SYNC (cross-device key/value store) ──
+  if (url.pathname === '/settings/save' && request.method === 'POST') {
+    try {
+      const body = await request.json();
+      const { key, value } = body;
+      if (!key) return new Response(JSON.stringify({ ok: false, error: 'missing key' }), { headers: cors });
+      // Also mirror known keys to their dedicated slots
+      if (key === 'oddsApiKey') await env.LINE_MONITOR_KV.put('odds_api_key', value || '');
+      if (key === 'lmToken') await env.LINE_MONITOR_KV.put('config:lm_token', value || '', { expirationTtl: 86400 });
+      await env.LINE_MONITOR_KV.put(`settings:${key}`, value || '');
+      return new Response(JSON.stringify({ ok: true }), { headers: cors });
+    } catch(e) { return new Response(JSON.stringify({ ok: false, error: e.message }), { headers: cors }); }
+  }
+
+  if (url.pathname === '/settings/load' && request.method === 'GET') {
+    try {
+      const keys = await env.LINE_MONITOR_KV.list({ prefix: 'settings:' });
+      const result = {};
+      for (const k of keys.keys) {
+        const field = k.name.replace('settings:', '');
+        result[field] = await env.LINE_MONITOR_KV.get(k.name) || '';
+      }
+      // Also expose odds_api_key so NBA page can use it without a separate key entry
+      if (!result.oddsApiKey) {
+        const ak = await env.LINE_MONITOR_KV.get('odds_api_key');
+        if (ak) result.oddsApiKey = ak;
+      }
+      return new Response(JSON.stringify({ ok: true, settings: result }), { headers: cors });
+    } catch(e) { return new Response(JSON.stringify({ ok: false, error: e.message }), { headers: cors }); }
+  }
+
   // ── SIM PREDICTIONS ──
   if (url.pathname === '/sim/save' && request.method === 'POST') {
     try {
