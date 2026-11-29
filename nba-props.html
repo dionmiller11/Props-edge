@@ -822,7 +822,9 @@ async function runScan(){
     allData.forEach(p => { const b = p.bookCount||0; bcDist[b] = (bcDist[b]||0)+1; });
     console.log('Book count distribution:', JSON.stringify(Object.fromEntries(Object.entries(bcDist).sort((a,b)=>+a[0]-+b[0]))));
     document.getElementById('lastRun').textContent = 'Last run: ' + new Date().toLocaleString();
-    if (window.savePropsSnapshot) window.savePropsSnapshot(allData, 'NBA');
+    const _mbVal = parseInt(document.getElementById('minBooks')?.value)||1;
+    const _snapshotData = allData.filter(p => (p.bookCount||0) >= _mbVal);
+    if (window.savePropsSnapshot) window.savePropsSnapshot(_snapshotData, 'NBA');
     saveLineHistory(allData || []);
   } catch(err) {
     hideProgress(); showError(err.message); setStatus('error','❌ '+err.message);
