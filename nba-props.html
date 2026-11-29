@@ -771,6 +771,17 @@ async function runScan(){
       }
       filteredResults = Object.values(dirMap);
     }
+    // When stats ARE available, keep only the best direction per player+prop (highest rate wins)
+    if (hasStats) {
+      const bestDir = {};
+      for (const p of filteredResults) {
+        const k = p.player + '|' + p.propKey;
+        const r = p.rate ?? -1;
+        if (!bestDir[k] || r > (bestDir[k].rate ?? -1)) bestDir[k] = p;
+      }
+      filteredResults = Object.values(bestDir);
+    }
+
     const seen = {};
     allData = filteredResults
       .filter(p => {
