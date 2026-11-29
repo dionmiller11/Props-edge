@@ -437,34 +437,46 @@ function calcHitStats(vals, line, direction, nGames=20) {
 // NBA player name → ID cache
 var _playerIdCache = {};
 
-async function getNBAPlayerId(playerName) {
-  if (_playerIdCache[playerName]) return _playerIdCache[playerName];
-  try {
-    // Pull from bulk game log cache first (has PLAYER_ID but not names)
-    // So we still need commonallplayers for name→ID mapping
-    const url = `${NBA_PROXY}/commonallplayers?LeagueID=00&Season=2026-27&IsOnlyCurrentSeason=1`;
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 10000);
-    const res = await fetch(url, {headers: NBA_HEADERS, signal: ac.signal});
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const data = await res.json();
-    const rs = data?.resultSets?.[0];
-    if (!rs) return null;
-    const nameIdx = rs.headers.indexOf('DISPLAY_FIRST_LAST');
-    const idIdx = rs.headers.indexOf('PERSON_ID');
-    for (const row of rs.rowSet) {
-      const name = row[nameIdx] || '';
-      const id = row[idIdx];
-      _playerIdCache[name] = id;
-      const parts = name.split(' ');
-      if (parts.length >= 2) {
-        const short = parts[0][0] + '. ' + parts.slice(1).join(' ');
-        _playerIdCache[short] = id;
+var _playerIdLoading = null;
+var _playerIdLoaded = false;
+async function loadAllPlayerIds() {
+  if (_playerIdLoaded) return;
+  if (_playerIdLoading) return _playerIdLoading;
+  _playerIdLoading = (async () => {
+    try {
+      const url = `${NBA_PROXY}/commonallplayers?LeagueID=00&Season=2026-27&IsOnlyCurrentSeason=1`;
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 10000);
+      const res = await fetch(url, {headers: NBA_HEADERS, signal: ac.signal});
+      clearTimeout(timer);
+      if (!res.ok) return;
+      const data = await res.json();
+      const rs = data?.resultSets?.[0];
+      if (!rs) return;
+      const nameIdx = rs.headers.indexOf('DISPLAY_FIRST_LAST');
+      const idIdx = rs.headers.indexOf('PERSON_ID');
+      for (const row of rs.rowSet) {
+        const name = row[nameIdx] || '';
+        const id = row[idIdx];
+        if (!name || !id) continue;
+        _playerIdCache[name.toLowerCase()] = id;
+        _playerIdCache[name] = id;
+        const parts = name.split(' ');
+        if (parts.length >= 2) {
+          const short = parts[0][0] + '. ' + parts.slice(1).join(' ');
+          _playerIdCache[short] = id;
+          _playerIdCache[short.toLowerCase()] = id;
+        }
       }
-    }
-    return _playerIdCache[playerName] || null;
-  } catch(e) { return null; }
+      _playerIdLoaded = true;
+      console.log('NBA player IDs loaded:', Object.keys(_playerIdCache).length / 2, 'players');
+    } catch(e) { console.warn('commonallplayers failed:', e.message); }
+  })();
+  return _playerIdLoading;
+}
+async function getNBAPlayerId(playerName) {
+  if (!_playerIdLoaded) await loadAllPlayerIds();
+  return _playerIdCache[playerName] || _playerIdCache[playerName?.toLowerCase()] || null;
 }
 
 
@@ -551,7 +563,7 @@ async function runScan(){
     // Load NBA player name→ID map AND bulk game logs in parallel — 2 calls total
     setProgress(50, 'Loading NBA rosters + game logs (1 bulk call)…');
     const [,] = await Promise.all([
-      getNBAPlayerId('__preload__').catch(() => {}),
+      loadAllPlayerIds().catch(() => {}),
       loadNBABulkGameLogs('2026-27').catch(() => {})
     ]);
 
