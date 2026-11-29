@@ -801,7 +801,7 @@ async function runScan(){
     // Set MIN BOOKS BEFORE renderTable() so the filter applies on first render
     const mbEl=document.getElementById('minBooks');
     const isOA=dataSource==='Odds API';
-    if(mbEl){ mbEl.max=isOA?'8':'30'; mbEl.value=isOA?'3':'10'; }
+    if(mbEl){ mbEl.max=isOA?'8':'30'; mbEl.value=isOA?'6':'10'; }
     renderTable(); updateSummary();
     if (_statsBlocked) {
       const s=document.getElementById('sortBy'); if(s&&s.value==='rate') s.value='books';
@@ -814,6 +814,10 @@ async function runScan(){
     const statsNote = hasStats ? 'NBA.com + Odds API' : 'Odds API (NBA.com stats unavailable)';
     document.getElementById('dataTs').textContent = statsNote + ' · ' + new Date().toLocaleTimeString();
     const edgeCount = hasStats ? allData.filter(p=>!p.noStats).length : allData.length;
+    // Debug: log book count distribution
+    const bcDist = {};
+    allData.forEach(p => { const b = p.bookCount||0; bcDist[b] = (bcDist[b]||0)+1; });
+    console.log('Book count distribution:', JSON.stringify(Object.fromEntries(Object.entries(bcDist).sort((a,b)=>+a[0]-+b[0]))));
     setStatus('done', '✅ ' + edgeCount + ' NBA props' + (hasStats ? ' edges (last 20 games)' : ' — lines only (stats blocked)') + ' — ' + new Date().toLocaleTimeString());
     document.getElementById('lastRun').textContent = 'Last run: ' + new Date().toLocaleString();
     if (window.savePropsSnapshot) window.savePropsSnapshot(allData, 'NBA');
