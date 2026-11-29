@@ -141,10 +141,10 @@ footer{max-width:1140px;margin:18px auto 0;padding:12px 16px;display:flex;align-
   <div class="status-bar" id="statusBar">Ready — paste your Odds API key then click ⚡ RUN SCAN</div>
   <div class="progress-wrap" id="progressWrap"><div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div><div class="progress-label" id="progressLabel">Starting…</div></div>
   <div class="summary" id="summary" style="display:none">
-    <div class="stat-card"><div class="val green" id="s-total">0</div><div class="lbl">TOTAL EDGES</div></div>
-    <div class="stat-card"><div class="val gold" id="s-fire">0</div><div class="lbl">🔥 ELITE 90%+</div></div>
-    <div class="stat-card"><div class="val" id="s-strong">0</div><div class="lbl">STRONG 80–89%</div></div>
-    <div class="stat-card"><div class="val purple" id="s-pitchers">0</div><div class="lbl">📊 PRA EDGES</div></div>
+    <div class="stat-card"><div class="val green" id="s-total">0</div><div class="lbl" id="s-total-lbl">TOTAL PROPS</div></div>
+    <div class="stat-card"><div class="val gold" id="s-fire">0</div><div class="lbl" id="s-fire-lbl">🔥 ELITE 90%+</div></div>
+    <div class="stat-card"><div class="val" id="s-strong">0</div><div class="lbl" id="s-strong-lbl">STRONG 80–89%</div></div>
+    <div class="stat-card"><div class="val purple" id="s-pitchers">0</div><div class="lbl" id="s-pitchers-lbl">📊 PRA EDGES</div></div>
   </div>
   <div id="errorBox" style="display:none" class="error-box"></div>
   <div class="parlay-panel" id="parlayPanel">
@@ -528,6 +528,9 @@ async function runScan(){
       'pointsReboundsAssists': 'pointsReboundsAssists', 'pointsRebounds': 'pointsRebounds',
       'pointsAssists': 'pointsAssists', 'reboundsAssists': 'reboundsAssists',
       'turnovers': 'turnovers',
+      // Worker shorthand aliases
+      'pra': 'pointsReboundsAssists', 'pr': 'pointsRebounds', 'pa': 'pointsAssists',
+      'threes': 'threePointersMade',
     };
     for (const p of lmProps) {
       // Support both Linemate (p.market = 'Points') and Odds API (p.propKey = 'points' or p.market = 'points')
@@ -713,7 +716,34 @@ function renderTable(){
     return`<tr class="${p.b2b?'b2b-fade':''}"><td><div class="player-name">${esc(p.player)}<span class="lm-badge">NBA</span>${p.b2b?'<span class="b2b-badge">⚠️ B2B</span>':''}</div><div class="sub-text">${esc(p.team)} vs ${esc(p.opposingTeam||'—')}${timeStr}</div></td><td class="hide-mobile"><span style="color:var(--muted);font-size:11px">${esc(p.team)}</span></td><td><span class="prop-type ${ip?'pitcher':''}">${esc(p.prop)}</span></td><td>${lineHtml}</td><td><span class="hit-rate ${ip?'purple':rc}">${rate===null?'N/A':rate+'%'}</span> <span style="font-size:10px;font-weight:700;color:${dc}">${dir==='OVER'?'▲':'▼'}</span><br>${p.trend?`<span style="font-size:10px;font-weight:700;color:${p.trend==='▲'?'var(--accent2)':'var(--miss)'}">${p.trend}${p.weightedRate}% wtd</span><br>`:''}<span style="font-size:10px;color:var(--muted)">${rate===null?'no stats':''+p.hits+'/'+p.games+' '+dir}</span></td><td>${spark}</td><td class="hide-mobile-sm"><span style="font-size:10px;color:var(--muted)">${esc(p.matchupNote||'—')}${defBadge(p.opposingTeam)}</span></td><td class="hide-mobile-sm">${st}</td><td class="hide-mobile-sm"><span class="edge-badge ${ip?'purple':ecFinal}" ${_cs==='sharp'?'style=\\"background:rgba(255,215,0,.2);color:var(--gold);border-color:rgba(255,215,0,.4)\\"':''}>${el}</span></td><td class="hide-mobile-sm mse-col">${renderMSECell(p)}</td><td><button class="add-parlay-btn" id="pb-${esc(p.player+p.prop)}" onclick='addToParlay(${JSON.stringify({player:p.player,team:p.team,prop:p.prop,line:p.line,direction:dir,rate:p.rate,sport:"NBA"})})'>+</button> <button class="add-parlay-btn" style="margin-left:3px;background:rgba(0,212,255,.1);color:var(--accent);border-color:rgba(0,212,255,.2)" onclick='addToSGP({player:p.player,team:p.team,prop:p.prop,line:p.line,direction:dir,rate:p.rate,sport:"NBA",propType:p.propType||p.prop})' title="Add to SGP">🎰</button></td><td><button class="add-parlay-btn" onclick="logBet(${JSON.stringify(p).replace(/"/g,'&quot;')})" title="Log to Bet Tracker">📋</button></td></tr>`;
   }).join('');
 }
-function updateSummary(){const m=parseInt(document.getElementById('minRate').value)||70;const q=allData.filter(p=>(p.rate||0)>=m);document.getElementById('s-total').textContent=q.length;document.getElementById('s-fire').textContent=q.filter(p=>(p.rate||0)>=90).length;document.getElementById('s-strong').textContent=q.filter(p=>(p.rate||0)>=80&&(p.rate||0)<90).length;document.getElementById('s-pitchers').textContent=q.filter(p=>p.propKey==='pointsReboundsAssists').length;}
+function updateSummary(){
+  const m=parseInt(document.getElementById('minRate').value)||70;
+  const statsBlocked = allData.length > 0 && allData.every(p=>p.noStats);
+  if (statsBlocked) {
+    // Stats unavailable — show book consensus metrics instead
+    document.getElementById('s-total').textContent = allData.length;
+    document.getElementById('s-total-lbl').textContent = 'TOTAL LINES';
+    const highConsensus = allData.filter(p=>(p.overBookCount||0)+(p.underBookCount||0)>=16);
+    document.getElementById('s-fire').textContent = highConsensus.length;
+    document.getElementById('s-fire-lbl').textContent = '📚 16+ BOOKS';
+    const favOver = allData.filter(p=>(p.overBookCount||0)>(p.underBookCount||0)&&(p.overBookCount||0)>=10);
+    document.getElementById('s-strong').textContent = favOver.length;
+    document.getElementById('s-strong-lbl').textContent = '▲ OVER LEAN';
+    const favUnder = allData.filter(p=>(p.underBookCount||0)>(p.overBookCount||0)&&(p.underBookCount||0)>=10);
+    document.getElementById('s-pitchers').textContent = favUnder.length;
+    document.getElementById('s-pitchers-lbl').textContent = '▼ UNDER LEAN';
+  } else {
+    const q=allData.filter(p=>!p.noStats&&(p.rate||0)>=m);
+    document.getElementById('s-total').textContent=q.length;
+    document.getElementById('s-total-lbl').textContent='TOTAL EDGES';
+    document.getElementById('s-fire').textContent=q.filter(p=>(p.rate||0)>=90).length;
+    document.getElementById('s-fire-lbl').textContent='🔥 ELITE 90%+';
+    document.getElementById('s-strong').textContent=q.filter(p=>(p.rate||0)>=80&&(p.rate||0)<90).length;
+    document.getElementById('s-strong-lbl').textContent='STRONG 80–89%';
+    document.getElementById('s-pitchers').textContent=q.filter(p=>p.propKey==='pointsReboundsAssists').length;
+    document.getElementById('s-pitchers-lbl').textContent='📊 PRA EDGES';
+  }
+}
 
 // ── MSE INTEGRATION ──
 var mseMap = {};
