@@ -672,8 +672,9 @@ async function runScan(){
       const dirMap = {};
       for (const p of results) {
         const k = p.player + '|' + p.propKey;
-        const bc = p.bookCount || 0;
-        if (!dirMap[k] || bc > (dirMap[k].bookCount || 0)) dirMap[k] = p;
+        const bc = (p.overBookCount||0)+(p.underBookCount||0)||(p.bookCount||0);
+        const prevBc = dirMap[k] ? ((dirMap[k].overBookCount||0)+(dirMap[k].underBookCount||0)||(dirMap[k].bookCount||0)) : 0;
+        if (!dirMap[k] || bc > prevBc) dirMap[k] = p;
       }
       filteredResults = Object.values(dirMap);
     }
@@ -720,8 +721,8 @@ function renderTable(){
   const tbody=document.getElementById('tableBody');const minRate=parseInt(document.getElementById('minRate').value)||70;const sortBy=document.getElementById('sortBy')?.value||'rate';const dirFilter=document.getElementById('dirFilter')?.value||'all';const teamFilter=document.getElementById('teamFilter')?.value||'all';const timeFilter=document.getElementById('timeFilter')?.value||'all';
   const allowedProps=TAB_PROPS[activeTab];
   const _sBlk=allData.length>0&&allData.every(p=>p.noStats);
-  const minBooks=_sBlk?parseInt(document.getElementById('minBooks')?.value||10):0;
-  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if(p.noStats&&minBooks>0&&(p.bookCount||0)<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
+  const minBooks=_sBlk?parseInt(document.getElementById('minBooks')?.value)||10:0;
+  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;const _bc=(p.overBookCount||0)+(p.underBookCount||0)||(p.bookCount||0);if(p.noStats&&minBooks>0&&_bc<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
   data=[...data].sort((a,b)=>{if(sortBy==='books')return(b.bookCount||0)-(a.bookCount||0);if(sortBy==='streak')return(b.streak||0)-(a.streak||0);if(sortBy==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(sortBy==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(sortBy==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
   if(!data.length){tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><div class="empty-icon">🔍</div><p>No props at ${minRate}%+.<br>${allData.length===0?'Run the scan first.':'Try lowering the rate or changing filters.'}</p></div></td></tr>`;return;}
   const _noStatsMode = allData.length > 0 && allData.every(p=>p.noStats);
