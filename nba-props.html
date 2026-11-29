@@ -665,9 +665,20 @@ async function runScan(){
     }));
 
     setProgress(95,'Sorting…');
-    const seen = {};
     const hasStats = results.some(p => !p.noStats);
-    allData = results
+    // When stats are blocked, keep only the dominant direction per player+prop (more books wins)
+    let filteredResults = results;
+    if (!hasStats) {
+      const dirMap = {};
+      for (const p of results) {
+        const k = p.player + '|' + p.propKey;
+        const bc = p.bookCount || 0;
+        if (!dirMap[k] || bc > (dirMap[k].bookCount || 0)) dirMap[k] = p;
+      }
+      filteredResults = Object.values(dirMap);
+    }
+    const seen = {};
+    allData = filteredResults
       .filter(p => {
         const k = p.player + p.propKey + p.direction;
         const r = p.rate ?? -1;
