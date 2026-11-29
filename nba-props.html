@@ -759,28 +759,23 @@ async function runScan(){
     setProgress(95,'Sorting…');
     const hasStats = results.some(p => !p.noStats);
     statsBlocked = !hasStats;
-    // When stats are blocked, keep only the dominant direction per player+prop (more books wins)
-    let filteredResults = results;
-    if (!hasStats) {
-      const dirMap = {};
-      for (const p of results) {
-        const k = p.player + '|' + p.propKey;
+    // Always keep only one direction per player+prop
+    // stats available → keep highest hit rate; stats blocked → keep more books
+    const _dedupMap = {};
+    for (const p of results) {
+      const k = p.player + '|' + p.propKey;
+      if (!_dedupMap[k]) { _dedupMap[k] = p; continue; }
+      const prev = _dedupMap[k];
+      if (hasStats) {
+        const r = p.rate ?? -1, pr = prev.rate ?? -1;
+        if (r > pr) _dedupMap[k] = p;
+      } else {
         const bc = (p.overBookCount||0)+(p.underBookCount||0)||(p.bookCount||0);
-        const prevBc = dirMap[k] ? ((dirMap[k].overBookCount||0)+(dirMap[k].underBookCount||0)||(dirMap[k].bookCount||0)) : 0;
-        if (!dirMap[k] || bc > prevBc) dirMap[k] = p;
+        const pbc = (prev.overBookCount||0)+(prev.underBookCount||0)||(prev.bookCount||0);
+        if (bc > pbc) _dedupMap[k] = p;
       }
-      filteredResults = Object.values(dirMap);
     }
-    // When stats ARE available, keep only the best direction per player+prop (highest rate wins)
-    if (hasStats) {
-      const bestDir = {};
-      for (const p of filteredResults) {
-        const k = p.player + '|' + p.propKey;
-        const r = p.rate ?? -1;
-        if (!bestDir[k] || r > (bestDir[k].rate ?? -1)) bestDir[k] = p;
-      }
-      filteredResults = Object.values(bestDir);
-    }
+    let filteredResults = Object.values(_dedupMap);
 
     const seen = {};
     allData = filteredResults
