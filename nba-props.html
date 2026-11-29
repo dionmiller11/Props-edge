@@ -801,8 +801,12 @@ async function runScan(){
     // Set MIN BOOKS BEFORE renderTable() so the filter applies on first render
     const mbEl=document.getElementById('minBooks');
     const isOA=dataSource==='Odds API';
-    if(mbEl){ mbEl.max=isOA?'8':'30'; mbEl.value=isOA?'6':'10'; }
+    if(mbEl){ mbEl.max='30'; mbEl.value=_statsBlocked?'15':'10'; }
     renderTable(); updateSummary();
+    // Update status to show filtered count
+    const minBooksVal = parseInt(document.getElementById('minBooks')?.value)||1;
+    const filteredCount = allData.filter(p=>(p.bookCount||0)>=minBooksVal).length;
+    setStatus('done', '✅ ' + filteredCount + ' of ' + allData.length + ' NBA props (MIN BOOKS ' + minBooksVal + '+) — ' + new Date().toLocaleTimeString());
     if (_statsBlocked) {
       const s=document.getElementById('sortBy'); if(s&&s.value==='rate') s.value='books';
       const bn=document.getElementById('statsBlockedBanner');
