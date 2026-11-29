@@ -172,7 +172,7 @@ footer{max-width:1140px;margin:18px auto 0;padding:12px 16px;display:flex;align-
     <div class="table-header"><span class="table-title" id="tableTitle">🏀 ALL NBA PROPS — TODAY</span><span style="font-size:11px;color:var(--muted);font-family:var(--font)" id="dataTs"></span></div>
     <div class="table-scroll">
       <table>
-        <thead><tr>
+        <thead id="tableHead"><tr>
           <th>PLAYER</th><th class="hide-mobile">TEAM</th><th>PROP</th>
           <th>LINE / ODDS</th><th>RATE ↓</th><th>LAST 10</th>
           <th class="hide-mobile-sm">MATCHUP</th><th class="hide-mobile-sm">STREAK</th><th class="hide-mobile-sm">EDGE</th>
@@ -627,7 +627,7 @@ async function runScan(){
 
           const propLabel = PROP_LABELS[pm.propKey] || pm.propKey;
           const bestOdds = direction === 'OVER' ? pm.overOdds : pm.underOdds;
-          const bookCount = pm.overBookCount + pm.underBookCount;
+          const bookCount = (pm.overBookCount||0) + (pm.underBookCount||0);
           const bookAgreePct = bookCount > 0
             ? Math.round((direction === 'OVER' ? pm.overBookCount : pm.underBookCount) / bookCount * 100)
             : null;
@@ -721,11 +721,14 @@ function renderTable(){
   const tbody=document.getElementById('tableBody');const minRate=parseInt(document.getElementById('minRate').value)||70;const sortBy=document.getElementById('sortBy')?.value||'rate';const dirFilter=document.getElementById('dirFilter')?.value||'all';const teamFilter=document.getElementById('teamFilter')?.value||'all';const timeFilter=document.getElementById('timeFilter')?.value||'all';
   const allowedProps=TAB_PROPS[activeTab];
   const _sBlk=allData.length>0&&allData.every(p=>p.noStats);
-  const minBooks=_sBlk?parseInt(document.getElementById('minBooks')?.value)||10:0;
-  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;const _bc=(p.overBookCount||0)+(p.underBookCount||0)||(p.bookCount||0);if(p.noStats&&minBooks>0&&_bc<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
-  data=[...data].sort((a,b)=>{if(sortBy==='books')return(b.bookCount||0)-(a.bookCount||0);if(sortBy==='streak')return(b.streak||0)-(a.streak||0);if(sortBy==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(sortBy==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(sortBy==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
+  const minBooks=_sBlk?(parseInt(document.getElementById('minBooks')?.value)||10):0;
+  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if(p.noStats&&minBooks>0&&(p.bookCount||0)<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
+  data=[...data].sort((a,b)=>{if(sortBy==='books')return(b.bookCount||0)-(a.bookCount||0);/* bookCount set at scan time */if(sortBy==='streak')return(b.streak||0)-(a.streak||0);if(sortBy==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(sortBy==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(sortBy==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
   if(!data.length){tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><div class="empty-icon">🔍</div><p>No props at ${minRate}%+.<br>${allData.length===0?'Run the scan first.':'Try lowering the rate or changing filters.'}</p></div></td></tr>`;return;}
   const _noStatsMode = allData.length > 0 && allData.every(p=>p.noStats);
+  document.getElementById('tableHead').innerHTML = _noStatsMode
+    ? '<tr><th>PLAYER</th><th>PROP</th><th>LINE / DIRECTION</th><th>BOOKS</th><th>📋</th></tr>'
+    : '<tr><th>PLAYER</th><th class="hide-mobile">TEAM</th><th>PROP</th><th>LINE / ODDS</th><th>RATE ↓</th><th>LAST 10</th><th class="hide-mobile-sm">MATCHUP</th><th class="hide-mobile-sm">STREAK</th><th class="hide-mobile-sm">EDGE</th><th class="hide-mobile-sm mse-col">🔮 MSE</th><th>+</th><th>📋</th></tr>';
   tbody.innerHTML=data.map(p=>{
     const dir=p.direction||'OVER',dc=dir==='OVER'?'var(--accent2)':'var(--miss)',op=p.bestOdds;
     const timeStr=p.gameTime?` · ${esc(p.gameTime)}`:'';
