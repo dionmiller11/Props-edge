@@ -209,7 +209,7 @@ var PITCHER_PROPS=[];
 var TAB_PROPS={all:null,hitter:null,pitcher:[],hits:['points'],total_bases:['rebounds'],rbi:['assists'],runs:['threePointersMade'],strikeouts:['steals'],hits_allowed:['blocks'],walks:['pointsReboundsAssists'],earned_runs:['turnovers']};
 var TAB_TITLES={all:'🏀 ALL NBA PROPS',hitter:'🏀 ALL PROPS',pitcher:'',hits:'🏀 POINTS',total_bases:'💪 REBOUNDS',rbi:'🎯 ASSISTS',runs:'3️⃣ 3-POINTERS',strikeouts:'🤲 STEALS',hits_allowed:'🚫 BLOCKS',walks:'📊 PTS+REB+AST',earned_runs:'🔄 TURNOVERS'};
 var today=new Date(),todayStr=today.toISOString().split('T')[0];
-var allData=[],activeTab='all',edgeOnly=false,parlayLegs=[];
+var allData=[],activeTab='all',edgeOnly=false,parlayLegs=[],statsBlocked=false;
 document.getElementById('dateBadge').textContent=today.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
 const _WORKER = 'https://line-monitor.dion-miller11.workers.dev';
 // Load keys from KV on startup so Odds API key syncs from Mac → iPhone
@@ -666,6 +666,7 @@ async function runScan(){
 
     setProgress(95,'Sorting…');
     const hasStats = results.some(p => !p.noStats);
+    statsBlocked = !hasStats;
     // When stats are blocked, keep only the dominant direction per player+prop (more books wins)
     let filteredResults = results;
     if (!hasStats) {
@@ -696,7 +697,7 @@ async function runScan(){
       });
 
     hideProgress(); populateTeamFilter(); renderTable(); updateSummary();
-    const _statsBlocked = allData.length > 0 && allData.every(p=>p.noStats);
+    const _statsBlocked = statsBlocked;
     document.getElementById('summary').style.display = _statsBlocked ? 'none' : 'grid';
     document.getElementById('statsBlockedBanner').style.display = _statsBlocked ? 'flex' : 'none';
     document.getElementById('minBooksGroup').style.display = _statsBlocked ? 'flex' : 'none';
@@ -720,12 +721,12 @@ function toHr(t){if(!t)return 999;const h=parseInt(t.split(':')[0]);const pm=t.t
 function renderTable(){
   const tbody=document.getElementById('tableBody');const minRate=parseInt(document.getElementById('minRate').value)||70;const sortBy=document.getElementById('sortBy')?.value||'rate';const dirFilter=document.getElementById('dirFilter')?.value||'all';const teamFilter=document.getElementById('teamFilter')?.value||'all';const timeFilter=document.getElementById('timeFilter')?.value||'all';
   const allowedProps=TAB_PROPS[activeTab];
-  const _sBlk=allData.length>0&&allData.every(p=>p.noStats);
+  const _sBlk=statsBlocked;
   const minBooks=_sBlk?(parseInt(document.getElementById('minBooks')?.value)||10):0;
   let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if(p.noStats&&minBooks>0&&(p.bookCount||0)<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
   data=[...data].sort((a,b)=>{if(sortBy==='books')return(b.bookCount||0)-(a.bookCount||0);/* bookCount set at scan time */if(sortBy==='streak')return(b.streak||0)-(a.streak||0);if(sortBy==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(sortBy==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(sortBy==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
   if(!data.length){tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><div class="empty-icon">🔍</div><p>No props at ${minRate}%+.<br>${allData.length===0?'Run the scan first.':'Try lowering the rate or changing filters.'}</p></div></td></tr>`;return;}
-  const _noStatsMode = allData.length > 0 && allData.every(p=>p.noStats);
+  const _noStatsMode = statsBlocked;
   document.getElementById('tableHead').innerHTML = _noStatsMode
     ? '<tr><th>PLAYER</th><th>PROP</th><th>LINE / DIRECTION</th><th>BOOKS</th><th>📋</th></tr>'
     : '<tr><th>PLAYER</th><th class="hide-mobile">TEAM</th><th>PROP</th><th>LINE / ODDS</th><th>RATE ↓</th><th>LAST 10</th><th class="hide-mobile-sm">MATCHUP</th><th class="hide-mobile-sm">STREAK</th><th class="hide-mobile-sm">EDGE</th><th class="hide-mobile-sm mse-col">🔮 MSE</th><th>+</th><th>📋</th></tr>';
@@ -751,7 +752,7 @@ function renderTable(){
 }
 function updateSummary(){
   const m=parseInt(document.getElementById('minRate').value)||70;
-  const statsBlocked = allData.length > 0 && allData.every(p=>p.noStats);
+  // statsBlocked is a global set at scan time
   if (statsBlocked) {
     // Stats unavailable — show book consensus metrics instead
     document.getElementById('s-total').textContent = allData.length;
