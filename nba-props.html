@@ -584,23 +584,24 @@ async function runScan(){
 
         const statCol = NBA_STAT_COL[pm.propKey];
         const playerId = await getNBAPlayerId(pm.player);
-        if (!playerId) return;
+        // Don't skip — if no player ID, we can still show the line without stats
 
         let vals = null;
-        if (statCol) {
+        if (statCol && playerId) {
           vals = await getNBAStatVals(playerId, statCol);
-        } else {
+        } else if (playerId) {
           // Combo stat — sum component arrays from bulk cache
           let cols = [];
           if (pm.propKey === 'pointsReboundsAssists') cols = ['PTS','REB','AST'];
           else if (pm.propKey === 'pointsRebounds') cols = ['PTS','REB'];
           else if (pm.propKey === 'pointsAssists') cols = ['PTS','AST'];
           else if (pm.propKey === 'reboundsAssists') cols = ['REB','AST'];
-          if (!cols.length) return;
-          const arrays = await Promise.all(cols.map(c => getNBAStatVals(playerId, c)));
-          if (!arrays.some(a => !a)) {
-            const len = Math.min(...arrays.map(a => a.length));
-            vals = Array.from({length: len}, (_, gi) => arrays.reduce((s, a) => s + (a[gi] || 0), 0));
+          if (cols.length) {
+            const arrays = await Promise.all(cols.map(c => getNBAStatVals(playerId, c)));
+            if (!arrays.some(a => !a)) {
+              const len = Math.min(...arrays.map(a => a.length));
+              vals = Array.from({length: len}, (_, gi) => arrays.reduce((s, a) => s + (a[gi] || 0), 0));
+            }
           }
           // else vals stays null → noStats=true → prop shown without hit rate
         }
