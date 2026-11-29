@@ -552,8 +552,8 @@ async function runScan(){
           line: p.line,
           overOdds: p.overOdds ?? -110,
           underOdds: p.underOdds ?? -110,
-          overBookCount: p.overBookCount ?? 1,
-          underBookCount: p.underBookCount ?? 1,
+          overBookCount: p.overBookCount ?? 0,
+          underBookCount: p.underBookCount ?? 0,
           team: p.team || awayTeam, opposingTeam: p.opposingTeam || homeTeam, gameTime,
         };
       }
@@ -561,6 +561,8 @@ async function runScan(){
 
     var propEntries = Object.values(propMap);
     console.log('Unique player+market combos:', propEntries.length);
+    // Debug: show first 3 entries to verify bookCount fields from worker
+    console.log('Sample propMap entries (bookCounts):', propEntries.slice(0,3).map(e=>({player:e.player,prop:e.propKey,overBC:e.overBookCount,underBC:e.underBookCount})));
 
     if (!propEntries.length) {
       hideProgress();
