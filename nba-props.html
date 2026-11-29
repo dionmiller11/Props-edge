@@ -530,8 +530,10 @@ async function runScan(){
       'turnovers': 'turnovers',
     };
     for (const p of lmProps) {
-      const propKey = LM_TO_PROP[p.market];
-      if (!propKey) continue;
+      // Support both Linemate (p.market = 'Points') and Odds API (p.propKey = 'points' or p.market = 'points')
+      const marketLookup = p.propKey || p.market;
+      const propKey = LM_TO_PROP[marketLookup] || LM_TO_PROP[p.market];
+      if (!propKey) { console.warn('Unknown market:', p.market, p.propKey, p.player); continue; }
       const gameParts = (p.game || '').split('@');
       const awayTeam = gameParts[0]?.trim() || '';
       const homeTeam = gameParts[1]?.trim() || '';
@@ -543,8 +545,9 @@ async function runScan(){
           line: p.line,
           overOdds: p.overOdds ?? -110,
           underOdds: p.underOdds ?? -110,
-          overBookCount: 1, underBookCount: 1,
-          team: awayTeam, opposingTeam: homeTeam, gameTime,
+          overBookCount: p.overBookCount ?? 1,
+          underBookCount: p.underBookCount ?? 1,
+          team: p.team || awayTeam, opposingTeam: p.opposingTeam || homeTeam, gameTime,
         };
       }
     }

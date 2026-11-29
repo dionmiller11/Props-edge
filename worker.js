@@ -2420,14 +2420,21 @@ if (url.pathname.startsWith('/moneypuck/')) {
           }
           const avg = arr => arr.length ? Math.round(arr.reduce((a,b)=>a+b,0)/arr.length) : null;
           const evProps = [];
+          // Parse team info from game string "Away @ Home"
+          const [awayTeam, homeTeam] = game.split(' @ ');
           for (const [k, pm] of Object.entries(playerMarketMap)) {
-            const marketName = Object.entries(cfg.marketMap).find(([mk]) => mk === pm.market)?.[1] || pm.market;
+            const propKey = cfg.marketMap[pm.market] || pm.market;
             evProps.push({
               player: pm.player,
-              market: marketName,
+              propKey,
+              market: propKey,
               line: pm.line,
               overOdds: avg(pm.overOdds),
               underOdds: avg(pm.underOdds),
+              overBookCount: pm.overOdds.length,
+              underBookCount: pm.underOdds.length,
+              team: '',
+              opposingTeam: '',
               game,
               gameTime,
             });
