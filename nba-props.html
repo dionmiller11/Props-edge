@@ -178,7 +178,7 @@ footer{max-width:1140px;margin:18px auto 0;padding:12px 16px;display:flex;align-
 <main>
   <div class="filters">
     <div class="filter-group"><span class="filter-label">MIN RATE</span><input type="number" id="minRate" value="70" min="50" max="100" step="5" oninput="renderTable()"> %</div>
-    <div class="filter-group" id="minBooksGroup"><span class="filter-label">MIN BOOKS</span><input type="number" id="minBooks" value="1" min="1" max="30" step="1" oninput="renderTable()"></div>
+    <div class="filter-group" id="minBooksGroup"><span class="filter-label">MIN BOOKS</span><input type="number" id="minBooks" value="25" min="1" max="30" step="1" oninput="renderTable()"></div>
     <div class="filter-group"><span class="filter-label">SORT</span><select id="sortBy" onchange="renderTable()"><option value="books">Book Count</option><option value="rate">Hit Rate</option><option value="weighted">Weighted Rate</option><option value="streak">Streak</option><option value="edge">Edge</option><option value="time">Game Time</option></select></div>
     <div class="filter-group"><span class="filter-label">DIRECTION</span><select id="dirFilter" onchange="renderTable()"><option value="all">All</option><option value="OVER">Over Only</option><option value="UNDER">Under Only</option></select></div>
     <div class="filter-group"><span class="filter-label">TEAM</span><select id="teamFilter" onchange="renderTable()"><option value="all">All</option></select></div>
@@ -801,7 +801,7 @@ async function runScan(){
     // Set MIN BOOKS BEFORE renderTable() so the filter applies on first render
     const mbEl=document.getElementById('minBooks');
     const isOA=dataSource==='Odds API';
-    if(mbEl){ mbEl.max='30'; mbEl.value=_statsBlocked?'15':'10'; }
+    if(mbEl){ mbEl.max='30'; mbEl.value='25'; }
     renderTable(); updateSummary();
     // Update status to show filtered count
     const minBooksVal = parseInt(document.getElementById('minBooks')?.value)||1;
