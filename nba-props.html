@@ -178,7 +178,7 @@ footer{max-width:1140px;margin:18px auto 0;padding:12px 16px;display:flex;align-
 <main>
   <div class="filters">
     <div class="filter-group"><span class="filter-label">MIN RATE</span><input type="number" id="minRate" value="70" min="50" max="100" step="5" oninput="renderTable()"> %</div>
-    <div class="filter-group" id="minBooksGroup" style="display:none"><span class="filter-label">MIN BOOKS</span><input type="number" id="minBooks" value="10" min="1" max="30" step="1" oninput="renderTable()"></div>
+    <div class="filter-group" id="minBooksGroup"><span class="filter-label">MIN BOOKS</span><input type="number" id="minBooks" value="1" min="1" max="30" step="1" oninput="renderTable()"></div>
     <div class="filter-group"><span class="filter-label">SORT</span><select id="sortBy" onchange="renderTable()"><option value="books">Book Count</option><option value="rate">Hit Rate</option><option value="weighted">Weighted Rate</option><option value="streak">Streak</option><option value="edge">Edge</option><option value="time">Game Time</option></select></div>
     <div class="filter-group"><span class="filter-label">DIRECTION</span><select id="dirFilter" onchange="renderTable()"><option value="all">All</option><option value="OVER">Over Only</option><option value="UNDER">Under Only</option></select></div>
     <div class="filter-group"><span class="filter-label">TEAM</span><select id="teamFilter" onchange="renderTable()"><option value="all">All</option></select></div>
@@ -798,14 +798,12 @@ async function runScan(){
     const _statsBlocked = statsBlocked;
     document.getElementById('summary').style.display = _statsBlocked ? 'none' : 'grid';
     document.getElementById('statsBlockedBanner').style.display = _statsBlocked ? 'flex' : 'none';
-    document.getElementById('minBooksGroup').style.display = _statsBlocked ? 'flex' : 'none';
+    // Always show MIN BOOKS — set sensible defaults based on source
+    const mbEl=document.getElementById('minBooks');
+    const isOA=dataSource==='Odds API';
+    if(mbEl){ mbEl.max=isOA?'8':'30'; mbEl.value=isOA?'3':'10'; }
     if (_statsBlocked) {
       const s=document.getElementById('sortBy'); if(s&&s.value==='rate') s.value='books';
-      // Set sensible MIN BOOKS default based on data source
-      const mbEl=document.getElementById('minBooks');
-      const isOA=dataSource==='Odds API';
-      if(mbEl){ mbEl.max=isOA?'8':'30'; mbEl.value=isOA?'3':'10'; }
-      // Update banner text to reflect source
       const bn=document.getElementById('statsBlockedBanner');
       if(bn) bn.innerHTML=isOA
         ? '⚠️ <strong>NBA.com stats unavailable</strong> — lines from Odds API (~2–6 books per prop). Use <strong>MIN BOOKS</strong> filter (try 3+) to narrow the list.'
@@ -832,8 +830,8 @@ function renderTable(){
   const allowedProps=TAB_PROPS[activeTab];
   const _sBlk=statsBlocked;
   const _isOddsApi=dataSource==='Odds API';
-  const minBooks=_sBlk?(parseInt(document.getElementById('minBooks')?.value)||(_isOddsApi?2:10)):0;
-  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if(p.noStats&&minBooks>0&&(p.bookCount||0)<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
+  const minBooks=parseInt(document.getElementById('minBooks')?.value)||1;
+  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if(p.noStats&&(p.bookCount||0)<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
   data=[...data].sort((a,b)=>{if(sortBy==='books')return(b.bookCount||0)-(a.bookCount||0);/* bookCount set at scan time */if(sortBy==='streak')return(b.streak||0)-(a.streak||0);if(sortBy==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(sortBy==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(sortBy==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
   if(!data.length){tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><div class="empty-icon">🔍</div><p>No props at ${minRate}%+.<br>${allData.length===0?'Run the scan first.':'Try lowering the rate or changing filters.'}</p></div></td></tr>`;return;}
   const _noStatsMode = statsBlocked;
