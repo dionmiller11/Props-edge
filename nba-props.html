@@ -92,6 +92,54 @@ footer{max-width:1140px;margin:18px auto 0;padding:12px 16px;display:flex;align-
   .search-input:focus{border-color:var(--accent);}
   .search-icon{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:13px;pointer-events:none;}
   .search-clear{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:0;display:none;}
+
+  /* ── MODE TOGGLE (PROPS / GRADES) ── */
+  .mode-toggle{display:flex;background:var(--surface);border-bottom:1px solid var(--border);}
+  .mode-btn{flex:1;padding:9px 0;text-align:center;font-size:12px;font-weight:700;letter-spacing:.06em;cursor:pointer;border:none;background:transparent;color:var(--muted);font-family:var(--sans);transition:all .15s;border-bottom:2px solid transparent;}
+  .mode-btn.active{color:var(--accent2);border-bottom-color:var(--accent2);background:rgba(0,255,136,.04);}
+
+  /* ── GRADES PANEL ── */
+  #gradesPanel{display:none;padding:16px;}
+  .g-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;}
+  .g-sport-btn{padding:5px 14px;border-radius:5px;font-size:12px;font-weight:700;cursor:pointer;border:none;background:transparent;color:var(--muted);border:1px solid var(--border);font-family:var(--sans);transition:all .15s;}
+  .g-sport-btn.nba.active{background:rgba(0,212,255,.15);color:var(--accent);border-color:rgba(0,212,255,.4);}
+  .g-sport-btn.nfl.active{background:rgba(176,110,255,.15);color:var(--purple);border-color:rgba(176,110,255,.4);}
+  .g-date{margin-left:auto;background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:5px 10px;font-size:12px;font-family:var(--font);cursor:pointer;}
+  .g-status{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px;margin-bottom:12px;min-height:20px;font-family:var(--font);}
+  .g-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0;transition:background .2s;}
+  .g-dot.running{background:var(--accent2);animation:pulse 1s infinite;}
+  .g-dot.done{background:var(--accent2);}
+  .g-dot.error{background:var(--miss);}
+  .g-tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:12px;}
+  @media(max-width:700px){.g-tiles{grid-template-columns:repeat(3,1fr);}}
+  .g-tile{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 12px;}
+  .g-tile-val{font-size:20px;font-weight:700;font-family:var(--font);line-height:1;}
+  .g-tile-lbl{font-size:9px;color:var(--muted);letter-spacing:.06em;margin-top:3px;}
+  .g-tile-val.ghit{color:var(--accent2);} .g-tile-val.gmiss{color:var(--miss);} .g-tile-val.ggold{color:var(--gold);} .g-tile-val.gblue{color:var(--accent);}
+  .g-by-type{margin-bottom:10px;}
+  .g-by-type-label{font-size:10px;color:var(--muted);letter-spacing:.08em;margin-bottom:6px;text-transform:uppercase;}
+  .g-chips{display:flex;flex-wrap:wrap;gap:6px;}
+  .g-chip{padding:3px 10px;border-radius:12px;font-size:11px;border:1px solid var(--border);color:var(--muted);background:transparent;font-family:var(--font);}
+  .g-chip.hot{border-color:rgba(0,255,136,.4);color:var(--accent2);}
+  .g-chip.cold{border-color:rgba(255,77,109,.3);color:var(--miss);}
+  .g-filter-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;}
+  .g-filter-btn{padding:4px 11px;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:var(--sans);transition:all .15s;}
+  .g-filter-btn.active{background:var(--accent2);color:#000;border-color:var(--accent2);}
+  .g-prop-sel{background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:4px 8px;font-size:11px;font-family:var(--font);}
+  .g-table-wrap{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+  .g-table-scroll{overflow-x:auto;}
+  .g-table-scroll table{width:100%;border-collapse:collapse;min-width:460px;font-size:12px;}
+  .g-table-scroll thead th{padding:8px 10px;font-family:var(--font);font-size:10px;letter-spacing:.1em;color:var(--muted);border-bottom:1px solid var(--border);background:var(--surface2);text-align:left;white-space:nowrap;}
+  .g-table-scroll tbody td{padding:9px 10px;border-bottom:1px solid rgba(30,45,69,.5);font-family:var(--font);vertical-align:middle;}
+  .g-table-scroll tbody tr:hover{background:var(--surface2);}
+  .g-table-scroll tbody tr:last-child td{border-bottom:none;}
+  .g-result-hit{color:var(--accent2);font-weight:800;font-size:13px;}
+  .g-result-miss{color:var(--miss);font-weight:800;font-size:13px;}
+  .g-result-pend{color:var(--muted);font-size:12px;}
+  .g-actual{font-size:10px;color:var(--muted);margin-top:2px;}
+  .g-dir-over{color:var(--accent2);font-weight:700;}
+  .g-dir-under{color:var(--miss);font-weight:700;}
+  .g-prop-badge{display:inline-block;font-size:10px;font-weight:600;padding:1px 6px;border-radius:3px;background:rgba(0,212,255,.1);color:var(--accent);}
 </style>
 </head>
 <body>
@@ -102,10 +150,13 @@ footer{max-width:1140px;margin:18px auto 0;padding:12px 16px;display:flex;align-
     <button class="btn btn-green" id="exportBtn" onclick="exportCSV()" style="display:none">📊 CSV</button>
     <button class="btn btn-purple" id="parlayBtn" onclick="toggleParlay()" style="display:none">🎰 Parlay</button>
     <button class="btn btn-obsidian" id="obsidianBtn" onclick="exportObsidian()" style="display:none">🟣 Obsidian</button>
-    <a href="props-grading.html" class="btn" style="background:rgba(56,189,248,.15);border:1px solid rgba(56,189,248,.3);color:var(--accent2);text-decoration:none;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:600">📋 Grades</a>
     <button class="btn btn-primary" id="runBtn" onclick="runScan()">⚡ RUN SCAN</button>
   </div>
 </header>
+<div class="mode-toggle">
+  <button class="mode-btn active" id="modeProps" onclick="switchMode('props')">⚡ PROPS</button>
+  <button class="mode-btn" id="modeGrades" onclick="switchMode('grades')">📋 GRADES</button>
+</div>
 <div class="api-banner">
   <div class="api-row" style="opacity:.5;pointer-events:none"><span style="white-space:nowrap;font-size:11px">📡 Lines:</span><input placeholder="Linemate (auto via worker)" disabled><span class="api-status connected" id="oddsStatus">AUTO</span></div>
   <div class="api-row" style="opacity:.4;pointer-events:none"><span style="white-space:nowrap;font-size:11px">🔑 Linemate:</span><input type="password" id="lmToken" placeholder="(deprecated — not used)" disabled><span class="api-status missing" id="lmStatus" style="display:none">NOT SET</span></div>
@@ -186,6 +237,44 @@ footer{max-width:1140px;margin:18px auto 0;padding:12px 16px;display:flex;align-
   </div>
   </div>
 </main>
+
+<!-- ── GRADES PANEL ── -->
+<div id="gradesPanel">
+  <div class="g-top">
+    <button class="g-sport-btn nba active" id="gTabNBA" onclick="gSetSport('NBA')">🏀 NBA</button>
+    <button class="g-sport-btn nfl" id="gTabNFL" onclick="gSetSport('NFL')">🏈 NFL</button>
+    <input type="date" class="g-date" id="gDatePicker">
+  </div>
+  <div class="g-status"><div class="g-dot" id="gDot"></div><span id="gMsg">Select a date to grade</span></div>
+  <div id="gTiles" class="g-tiles" style="display:none">
+    <div class="g-tile"><div class="g-tile-val gblue" id="gTileTotal">—</div><div class="g-tile-lbl">GRADED</div></div>
+    <div class="g-tile"><div class="g-tile-val ghit" id="gTileHits">—</div><div class="g-tile-lbl">HITS</div></div>
+    <div class="g-tile"><div class="g-tile-val gmiss" id="gTileMisses">—</div><div class="g-tile-lbl">MISSES</div></div>
+    <div class="g-tile"><div class="g-tile-val ggold" id="gTileRate">—</div><div class="g-tile-lbl">HIT RATE</div></div>
+    <div class="g-tile"><div class="g-tile-val gblue" id="gTilePending">—</div><div class="g-tile-lbl">PENDING</div></div>
+  </div>
+  <div id="gByType" class="g-by-type" style="display:none">
+    <div class="g-by-type-label">By Prop Type</div>
+    <div class="g-chips" id="gTypeChips"></div>
+  </div>
+  <div id="gFilterRow" class="g-filter-row" style="display:none">
+    <button class="g-filter-btn active" onclick="gSetFilter('all',this)">All</button>
+    <button class="g-filter-btn" onclick="gSetFilter('hit',this)">✅ Hits</button>
+    <button class="g-filter-btn" onclick="gSetFilter('miss',this)">❌ Misses</button>
+    <button class="g-filter-btn" onclick="gSetFilter('pending',this)">⏳ Pending</button>
+    <select class="g-prop-sel" id="gPropSel" onchange="gRenderTable()"><option value="all">All Props</option></select>
+    <div style="margin-left:auto;font-size:11px;color:var(--muted);font-family:var(--font)" id="gTableCount"></div>
+  </div>
+  <div class="g-table-wrap">
+    <div class="g-table-scroll">
+      <table>
+        <thead><tr><th>PLAYER</th><th>PROP TYPE</th><th>LINE</th><th>BOOKS</th><th>RESULT</th></tr></thead>
+        <tbody id="gTableBody"><tr><td colspan="5" style="text-align:center;padding:32px;color:var(--muted)">Switch to Grades mode and pick a date</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
 <footer><span id="lastRun">Never run</span><span style="color:var(--accent2)">● NBA.COM GAME LOGS · THE ODDS API</span></footer>
 <div class="toast" id="toast"></div>
 <script>
@@ -1192,6 +1281,343 @@ function showNBAGradingReport() {
 }
 
 setTimeout(runNBAAutoGrade, 4500);
+
+// ══════════════════════════════════════════════
+// ── MODE TOGGLE (PROPS / GRADES) ──
+// ══════════════════════════════════════════════
+var currentMode = 'props';
+
+function switchMode(mode) {
+  currentMode = mode;
+  document.getElementById('modeProps').classList.toggle('active', mode === 'props');
+  document.getElementById('modeGrades').classList.toggle('active', mode === 'grades');
+
+  const propsContent = document.querySelector('main');
+  const gradesPanel = document.getElementById('gradesPanel');
+  const footer = document.querySelector('footer');
+
+  if (mode === 'grades') {
+    propsContent.style.display = 'none';
+    gradesPanel.style.display = 'block';
+    footer.style.display = 'none';
+    // Auto-run if date is set and no data yet
+    const dp = document.getElementById('gDatePicker');
+    if (dp.value && !gAllPlays.length) gRunGrading(dp.value);
+  } else {
+    propsContent.style.display = '';
+    gradesPanel.style.display = 'none';
+    footer.style.display = '';
+  }
+}
+
+// ══════════════════════════════════════════════
+// ── GRADES ENGINE ──
+// ══════════════════════════════════════════════
+var gActiveSport = 'NBA', gActiveFilter = 'all', gAllPlays = [];
+var G_WORKER = 'https://line-monitor.dion-miller11.workers.dev';
+
+const G_NBA_PROP_LABELS = {
+  points:'Points', rebounds:'Rebounds', assists:'Assists',
+  threePointersMade:'3-Pointers', steals:'Steals', blocks:'Blocks',
+  turnovers:'Turnovers', pointsReboundsAssists:'PRA',
+  pointsRebounds:'Pts+Reb', pointsAssists:'Pts+Ast', reboundsAssists:'Reb+Ast',
+};
+const G_NFL_PROP_LABELS = {
+  passingYards:'Pass Yds', passingTouchdowns:'Pass TDs', passingAttempts:'Pass Att',
+  passingCompletions:'Completions', interceptions:'INTs',
+  rushingYards:'Rush Yds', rushingTouchdowns:'Rush TD', rushingAttempts:'Rush Att',
+  receivingYards:'Rec Yds', receptions:'Receptions', receivingTouchdowns:'Rec TD', targets:'Targets',
+};
+const G_NBA_PROP_TO_ESPN = {
+  points:['PTS','points'], rebounds:['REB','rebounds'], assists:['AST','assists'],
+  threePointersMade:['FG3M','threePointersMade','3PM'],
+  steals:['STL','steals'], blocks:['BLK','blocks'], turnovers:['TO','turnovers'],
+};
+const G_NBA_COMBO_COLS = {
+  pointsReboundsAssists:['PTS','REB','AST'], pointsRebounds:['PTS','REB'],
+  pointsAssists:['PTS','AST'], reboundsAssists:['REB','AST'],
+};
+const G_NFL_STAT_MAP = {
+  passingYards:['passingYards','YDS'], passingTouchdowns:['passingTouchdowns','TD'],
+  passingAttempts:['passingAttempts','ATT'], passingCompletions:['completions','C/ATT'],
+  interceptions:['interceptions','INT'], rushingYards:['rushingYards'],
+  rushingTouchdowns:['rushingTouchdowns'], rushingAttempts:['rushingAttempts'],
+  receivingYards:['receivingYards'], receptions:['receptions','REC'],
+  receivingTouchdowns:['receivingTouchdowns'], targets:['targets','TGTS'],
+};
+
+function gGetPropLabel(k) {
+  return (gActiveSport==='NBA' ? G_NBA_PROP_LABELS : G_NFL_PROP_LABELS)[k] || k;
+}
+function gSetStatus(state, msg) {
+  const dot = document.getElementById('gDot');
+  dot.className = 'g-dot ' + state;
+  document.getElementById('gMsg').textContent = msg;
+}
+function gSetSport(sport) {
+  gActiveSport = sport;
+  document.getElementById('gTabNBA').classList.toggle('active', sport==='NBA');
+  document.getElementById('gTabNFL').classList.toggle('active', sport==='NFL');
+  const dp = document.getElementById('gDatePicker');
+  if (dp.value) gRunGrading(dp.value);
+}
+function gSetFilter(f, btn) {
+  gActiveFilter = f;
+  document.querySelectorAll('.g-filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  gRenderTable();
+}
+
+// Init date picker
+(function() {
+  const dp = document.getElementById('gDatePicker');
+  const yest = new Date(Date.now() - 86400000);
+  dp.value = yest.toISOString().split('T')[0];
+  dp.max = new Date().toISOString().split('T')[0];
+  dp.addEventListener('change', () => { if (currentMode==='grades') gRunGrading(dp.value); });
+})();
+
+async function gFetchSnapshot(dateStr) {
+  try {
+    const r = await fetch(`${G_WORKER}/snapshot/get?date=${dateStr}`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d.found ? d : null;
+  } catch(e) { return null; }
+}
+
+async function gFetchBoxScores(dateStr, sport) {
+  const d = dateStr.replace(/-/g,'');
+  const espnSport = sport==='NBA' ? 'basketball/nba' : 'football/nfl';
+  try {
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${espnSport}/scoreboard?dates=${d}`);
+    if (!r.ok) return [];
+    const data = await r.json();
+    return (data.events||[]).filter(e => e.status?.type?.completed);
+  } catch(e) { return []; }
+}
+
+async function gFetchGameStats(espnEventId, sport) {
+  const espnSport = sport==='NBA' ? 'basketball/nba' : 'football/nfl';
+  try {
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${espnSport}/summary?event=${espnEventId}`);
+    if (!r.ok) return {};
+    const data = await r.json();
+    const stats = {};
+    for (const team of (data.boxscore?.players||[])) {
+      for (const statCat of (team.statistics||[])) {
+        const labels = statCat.labels||[];
+        for (const athlete of (statCat.athletes||[])) {
+          const name = (athlete.athlete?.displayName||'').toLowerCase();
+          if (!name) continue;
+          if (!stats[name]) stats[name] = {};
+          (athlete.stats||[]).forEach((val,i) => {
+            if (labels[i]) stats[name][labels[i]] = parseFloat(val)||0;
+          });
+        }
+      }
+    }
+    return stats;
+  } catch(e) { return {}; }
+}
+
+function gGetActualVal(pStats, propKey, sport) {
+  if (sport==='NBA') {
+    const comboCols = G_NBA_COMBO_COLS[propKey];
+    if (comboCols) {
+      let total = 0;
+      for (const col of comboCols) {
+        const v = pStats[col];
+        if (v==null || isNaN(v)) return null;
+        total += v;
+      }
+      return total;
+    }
+    const candidates = G_NBA_PROP_TO_ESPN[propKey] || [propKey];
+    for (const c of candidates) {
+      if (pStats[c]!=null && !isNaN(pStats[c])) return parseFloat(pStats[c]);
+    }
+    return null;
+  } else {
+    const candidates = G_NFL_STAT_MAP[propKey] || [propKey];
+    for (const c of candidates) {
+      if (pStats[c]!=null && !isNaN(pStats[c])) return parseFloat(pStats[c]);
+    }
+    return null;
+  }
+}
+
+function gMatchPlayer(playerName, allPlayerStats) {
+  const lower = playerName.toLowerCase();
+  if (allPlayerStats[lower]) return lower;
+  const lastName = lower.split(' ').pop();
+  const firstName = lower.split(' ')[0];
+  return Object.keys(allPlayerStats).find(n =>
+    n===lower ||
+    (n.endsWith(' '+lastName) && (n.startsWith(firstName[0]) || Math.abs(n.length-lower.length)<4))
+  );
+}
+
+async function gRunGrading(dateStr) {
+  if (!dateStr) return;
+  gSetStatus('running', `Fetching ${gActiveSport} snapshot for ${dateStr}…`);
+  document.getElementById('gTiles').style.display = 'none';
+  document.getElementById('gByType').style.display = 'none';
+  document.getElementById('gFilterRow').style.display = 'none';
+  document.getElementById('gTableBody').innerHTML = '<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--muted)"><span class="spinner"></span> Loading…</td></tr>';
+  gAllPlays = [];
+
+  const snap = await gFetchSnapshot(dateStr);
+  if (!snap || !snap.plays?.length) {
+    gSetStatus('error', `No snapshot for ${dateStr} — run a scan on the props page first`);
+    document.getElementById('gTableBody').innerHTML = `<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--muted)">No props snapshot found for ${dateStr}.<br>Run a scan first to save props for grading.</td></tr>`;
+    return;
+  }
+
+  const plays = snap.plays.filter(p => !p.sport || p.sport===gActiveSport);
+  if (!plays.length) {
+    gSetStatus('error', `No ${gActiveSport} props in snapshot for ${dateStr}`);
+    document.getElementById('gTableBody').innerHTML = `<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--muted)">No ${gActiveSport} props found in snapshot for ${dateStr}.</td></tr>`;
+    return;
+  }
+
+  gSetStatus('running', `Found ${plays.length} ${gActiveSport} props — fetching box scores…`);
+
+  const completedGames = await gFetchBoxScores(dateStr, gActiveSport);
+  if (!completedGames.length) {
+    gSetStatus('done', `${plays.length} props loaded — games not completed yet (check back later)`);
+    gAllPlays = plays.map(p => ({...p, gradedHit:null, actualVal:null}));
+    gUpdateUI();
+    return;
+  }
+
+  gSetStatus('running', `Grading against ${completedGames.length} completed games…`);
+
+  const allPlayerStats = {};
+  await Promise.all(completedGames.map(async game => {
+    const gs = await gFetchGameStats(game.id, gActiveSport);
+    for (const [name, stats] of Object.entries(gs)) {
+      if (!allPlayerStats[name]) allPlayerStats[name] = {};
+      Object.assign(allPlayerStats[name], stats);
+    }
+  }));
+
+  let graded=0, hits=0;
+  gAllPlays = plays.map(p => {
+    const play = {...p};
+    const playerName = (play.player||'').toLowerCase();
+    const propKey = play.propKey || play.category || '';
+    const line = parseFloat(play.line);
+    const direction = (play.direction||'OVER').toUpperCase();
+    if (!playerName || !propKey || isNaN(line)) return play;
+    const matchedName = gMatchPlayer(playerName, allPlayerStats);
+    if (!matchedName) return play;
+    const actualVal = gGetActualVal(allPlayerStats[matchedName], propKey, gActiveSport);
+    if (actualVal===null) return play;
+    const hit = direction==='OVER' ? actualVal>line : actualVal<line;
+    graded++; if (hit) hits++;
+    return {...play, gradedHit:hit, actualVal};
+  });
+
+  const pct = graded>0 ? Math.round(hits/graded*100) : 0;
+  gSetStatus('done', `Graded ${graded} of ${plays.length} ${gActiveSport} props — ${hits}/${graded} hit (${pct}%)`);
+  gUpdateUI();
+}
+
+function gUpdateUI() {
+  const graded = gAllPlays.filter(p => p.gradedHit===true || p.gradedHit===false);
+  const hits = graded.filter(p => p.gradedHit===true);
+  const misses = graded.filter(p => p.gradedHit===false);
+  const pending = gAllPlays.filter(p => p.gradedHit===null || p.gradedHit===undefined);
+  const total = graded.length;
+  const hitPct = total>0 ? Math.round(hits.length/total*100) : 0;
+
+  document.getElementById('gTileTotal').textContent = total || gAllPlays.length;
+  document.getElementById('gTileHits').textContent = hits.length;
+  document.getElementById('gTileMisses').textContent = misses.length;
+  document.getElementById('gTileRate').textContent = total>0 ? hitPct+'%' : '—';
+  document.getElementById('gTilePending').textContent = pending.length;
+
+  // By-type breakdown
+  const byType = {};
+  for (const p of graded) {
+    const t = p.propKey || p.category || 'other';
+    if (!byType[t]) byType[t]={g:0,h:0};
+    byType[t].g++;
+    if (p.gradedHit) byType[t].h++;
+  }
+  const typeEntries = Object.entries(byType).sort((a,b) => (b[1].h/b[1].g)-(a[1].h/a[1].g));
+
+  document.getElementById('gTypeChips').innerHTML = typeEntries.map(([key,d]) => {
+    const pct = Math.round(d.h/d.g*100);
+    const cls = pct>=60?'hot':pct<45?'cold':'';
+    const col = pct>=60?'var(--accent2)':pct<45?'var(--miss)':'var(--muted)';
+    return `<div class="g-chip ${cls}"><span style="color:${col};font-weight:700">${pct}%</span> ${gGetPropLabel(key)} <span style="color:var(--muted);font-size:10px">${d.h}/${d.g}</span></div>`;
+  }).join('');
+
+  const sel = document.getElementById('gPropSel');
+  const curVal = sel.value;
+  sel.innerHTML = '<option value="all">All Props</option>' +
+    typeEntries.map(([key]) => `<option value="${key}">${gGetPropLabel(key)}</option>`).join('');
+  if (curVal) sel.value = curVal;
+
+  document.getElementById('gTiles').style.display = 'grid';
+  document.getElementById('gByType').style.display = typeEntries.length ? 'block' : 'none';
+  document.getElementById('gFilterRow').style.display = 'flex';
+  gRenderTable();
+}
+
+function gRenderTable() {
+  const propTypeFilter = document.getElementById('gPropSel').value || 'all';
+  let data = gAllPlays.slice();
+  if (gActiveFilter==='hit')     data = data.filter(p => p.gradedHit===true);
+  else if (gActiveFilter==='miss')    data = data.filter(p => p.gradedHit===false);
+  else if (gActiveFilter==='pending') data = data.filter(p => p.gradedHit===null||p.gradedHit===undefined);
+  if (propTypeFilter!=='all') data = data.filter(p => (p.propKey||p.category)===propTypeFilter);
+
+  data.sort((a,b) => {
+    const ra=a.gradedHit===true?0:a.gradedHit===false?1:2;
+    const rb=b.gradedHit===true?0:b.gradedHit===false?1:2;
+    return ra!==rb ? ra-rb : (b.bookCount||0)-(a.bookCount||0);
+  });
+
+  document.getElementById('gTableCount').textContent = data.length + ' props';
+
+  if (!data.length) {
+    document.getElementById('gTableBody').innerHTML = '<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--muted)">No props match this filter.</td></tr>';
+    return;
+  }
+
+  document.getElementById('gTableBody').innerHTML = data.map(p => {
+    const dir = (p.direction||'OVER').toUpperCase();
+    const propKey = p.propKey || p.category || '';
+    const bc = p.bookCount || 0;
+    const vs = p.opposingTeam ? ` vs ${esc(p.opposingTeam)}` : '';
+    const timeStr = p.gameTime ? ` · ${esc(p.gameTime)}` : '';
+
+    let resultHTML='', actualHTML='';
+    if (p.gradedHit===true) {
+      resultHTML = `<span class="g-result-hit">✅ HIT</span>`;
+      actualHTML = `<div class="g-actual">${p.actualVal!=null ? p.actualVal.toFixed(1) : '—'} vs ${p.line}</div>`;
+    } else if (p.gradedHit===false) {
+      resultHTML = `<span class="g-result-miss">❌ MISS</span>`;
+      actualHTML = `<div class="g-actual">${p.actualVal!=null ? p.actualVal.toFixed(1) : '—'} vs ${p.line}</div>`;
+    } else {
+      resultHTML = `<span class="g-result-pend">⏳ Pending</span>`;
+    }
+
+    return `<tr>
+      <td>
+        <div class="player-name" style="font-size:12px">${esc(p.player)}</div>
+        <div class="sub-text">${esc(p.team||'')}${vs}${timeStr}</div>
+      </td>
+      <td><span class="g-prop-badge">${esc(gGetPropLabel(propKey))}</span></td>
+      <td><span class="${dir==='OVER'?'g-dir-over':'g-dir-under'}">${dir==='OVER'?'▲ OVER':'▼ UNDER'} ${esc(p.line)}</span>${p.bestOdds?`<div class="g-actual">${p.bestOdds>0?'+':''}${p.bestOdds}</div>`:''}</td>
+      <td style="font-size:11px;color:var(--muted)">${bc>0?bc+' 📚':'—'}</td>
+      <td>${resultHTML}${actualHTML}</td>
+    </tr>`;
+  }).join('');
+}
 
 function runSGPSim(){const btn=document.getElementById('sgpSimBtn');if(sgpLegs.length<2){showToast('Add at least 2 legs');return;}btn.disabled=true;btn.textContent='⏳ Simulating…';setTimeout(()=>{const N=10000;const sport=sgpLegs[0]?.sport||'NBA';const n=sgpLegs.length;const statKeys=sgpLegs.map(l=>getSGPStatKey(l.propType,l.prop));const corrMatrix=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>{if(i===j)return 1;const sp=sgpLegs[i].player===sgpLegs[j].player;return Math.min(0.95,(sp?0.2:0)+getSGPCorr(statKeys[i],statKeys[j],sport));}));const means=sgpLegs.map(l=>{const line=parseFloat((l.prop||'').match(/[\d.]+/)?.[0])||10;const rate=(l.rate||75)/100;return l.direction==='OVER'?line*(1+(rate-0.5)*0.4):line*(1-(rate-0.5)*0.4);});const stds=means.map(m=>m*0.28);let allHit=0;for(let i=0;i<N;i++){const z=Array.from({length:n},()=>randn());const sims=means.map((m,idx)=>{let v=z[idx];for(let j=0;j<idx;j++){const c=corrMatrix[idx][j]||0;v=v*Math.sqrt(1-c*c)+z[j]*c;}return Math.max(0,m+stds[idx]*v);});let hit=true;for(let j=0;j<n;j++){const line=parseFloat((sgpLegs[j].prop||'').match(/[\d.]+/)?.[0])||10;if(sgpLegs[j].direction==='OVER'?sims[j]<=line:sims[j]>=line){hit=false;break;}}if(hit)allHit++;}const truePct=Math.round(allHit/N*100);const naivePct=Math.round(sgpLegs.reduce((p,l)=>p*(l.rate||75)/100,1)*100);const trueOdds=truePct>0?Math.round(100/truePct*100-100):9999;const naiveOdds=naivePct>0?Math.round(100/naivePct*100-100):9999;const edge=truePct-naivePct;const edgeDir=edge>=2?'POSITIVE EDGE ✅':edge<=-2?'NEGATIVE EDGE ⚠️':'ROUGHLY FAIR';const edgeCls=edge>=2?'edge-positive':edge<=-2?'edge-negative':'';const corrSummary=[];for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const s=corrMatrix[i][j];const cl=corrLabel(s);corrSummary.push(`<div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:11px;border-bottom:1px solid rgba(30,45,69,.3)"><span style="color:var(--muted);font-family:var(--font)">${esc(sgpLegs[i].player.split(' ').pop())} ↔ ${esc(sgpLegs[j].player.split(' ').pop())}</span><span class="corr-chip ${cl.cls}">${cl.label}</span></div>`);}document.getElementById('sgpResult').style.display='block';document.getElementById('sgpResult').innerHTML=`<div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:10px">🎲 MONTE CARLO (${N.toLocaleString()} SIMS)</div><div class="sgp-result-grid"><div class="sgp-stat"><div class="sgp-stat-val" style="color:var(--gold)">${truePct}%</div><div class="sgp-stat-lbl">TRUE SGP PROB</div></div><div class="sgp-stat"><div class="sgp-stat-val" style="color:var(--muted)">${naivePct}%</div><div class="sgp-stat-lbl">NAIVE PROB</div></div><div class="sgp-stat"><div class="sgp-stat-val ${edgeCls}">${edge>=0?'+':''}${edge}%</div><div class="sgp-stat-lbl">CORR BOOST</div></div></div><div style="background:var(--surface2);border-radius:6px;padding:10px 12px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;"><div><div style="font-size:10px;color:var(--muted);font-family:var(--font)">ADJUSTED ODDS</div><div style="font-size:22px;font-weight:700;font-family:var(--font);color:var(--gold)">+${trueOdds}</div></div><div><div style="font-size:10px;color:var(--muted);font-family:var(--font)">NAIVE ODDS</div><div style="font-size:18px;font-weight:700;font-family:var(--font);color:var(--muted)">+${naiveOdds}</div></div><div style="text-align:right"><div style="font-size:10px;color:var(--muted);font-family:var(--font)">ASSESSMENT</div><div style="font-size:13px;font-weight:700;class='${edgeCls}'">${edgeDir}</div></div></div><div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px">CORRELATION MATRIX</div><div>${corrSummary.join('')}</div>`;btn.disabled=false;btn.textContent='⚡ Run Sim';},50);}
 </script>
