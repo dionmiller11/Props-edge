@@ -126,7 +126,7 @@ footer{max-width:1140px;margin:18px auto 0;padding:12px 16px;display:flex;align-
 <main>
   <div class="filters">
     <div class="filter-group"><span class="filter-label">MIN RATE</span><input type="number" id="minRate" value="70" min="50" max="100" step="5" oninput="renderTable()"> %</div>
-    <div class="filter-group"><span class="filter-label">SORT</span><select id="sortBy" onchange="renderTable()"><option value="rate">Hit Rate</option><option value="weighted">Weighted Rate</option><option value="streak">Streak</option><option value="edge">Edge</option><option value="time">Game Time</option></select></div>
+    <div class="filter-group"><span class="filter-label">SORT</span><select id="sortBy" onchange="renderTable()"><option value="rate">Hit Rate</option><option value="books">Book Count</option><option value="weighted">Weighted Rate</option><option value="streak">Streak</option><option value="edge">Edge</option><option value="time">Game Time</option></select></div>
     <div class="filter-group"><span class="filter-label">DIRECTION</span><select id="dirFilter" onchange="renderTable()"><option value="all">All</option><option value="OVER">Over Only</option><option value="UNDER">Under Only</option></select></div>
     <div class="filter-group"><span class="filter-label">TEAM</span><select id="teamFilter" onchange="renderTable()"><option value="all">All</option></select></div>
     <div class="filter-group"><span class="filter-label">TIME</span><select id="timeFilter" onchange="renderTable()"><option value="all">All Games</option><option value="early">Early (before 5pm)</option><option value="night">Night (5pm+)</option></select></div>
@@ -146,8 +146,9 @@ footer{max-width:1140px;margin:18px auto 0;padding:12px 16px;display:flex;align-
     <div class="stat-card"><div class="val" id="s-strong">0</div><div class="lbl" id="s-strong-lbl">STRONG 80–89%</div></div>
     <div class="stat-card"><div class="val purple" id="s-pitchers">0</div><div class="lbl" id="s-pitchers-lbl">📊 PRA EDGES</div></div>
   </div>
-  <div id="statsBlockedBanner" style="display:none;margin:8px 16px;padding:10px 14px;background:rgba(255,165,0,.12);border:1px solid rgba(255,165,0,.3);border-radius:8px;font-size:12px;color:#ffa500">
-    ⚠️ <strong>NBA.com stats unavailable</strong> — showing raw lines from Odds API only. No hit rates. Sort by book count or odds to find sharp consensus.
+  <div id="statsBlockedBanner" style="display:none;margin:8px 16px;padding:10px 14px;background:rgba(255,165,0,.12);border:1px solid rgba(255,165,0,.3);border-radius:8px;font-size:12px;color:#ffa500;align-items:center;gap:12px;flex-wrap:wrap">
+    <span>⚠️ <strong>NBA.com stats unavailable</strong> — no hit rates. Sorted by book count. Use MIN BOOKS to cut the list.</span>
+    <label style="display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;color:#ffa500">MIN BOOKS <input type="number" id="minBooks" value="10" min="1" max="30" step="1" oninput="renderTable()" style="width:52px;padding:2px 6px;border-radius:4px;border:1px solid rgba(255,165,0,.4);background:rgba(255,165,0,.1);color:#ffa500;font-size:12px"></label>
   </div>
   <div id="errorBox" style="display:none" class="error-box"></div>
   <div class="parlay-panel" id="parlayPanel">
@@ -685,7 +686,7 @@ async function runScan(){
     hideProgress(); populateTeamFilter(); renderTable(); updateSummary();
     const _statsBlocked = allData.length > 0 && allData.every(p=>p.noStats);
     document.getElementById('summary').style.display = _statsBlocked ? 'none' : 'grid';
-    document.getElementById('statsBlockedBanner').style.display = _statsBlocked ? 'block' : 'none';
+    document.getElementById('statsBlockedBanner').style.display = _statsBlocked ? 'flex' : 'none';
     ['exportBtn','parlayBtn','obsidianBtn'].forEach(id => document.getElementById(id).style.display = 'inline-block');
     const statsNote = hasStats ? 'NBA.com + Odds API' : 'Odds API (NBA.com stats unavailable)';
     document.getElementById('dataTs').textContent = statsNote + ' · ' + new Date().toLocaleTimeString();
@@ -705,8 +706,13 @@ function toHr(t){if(!t)return 999;const h=parseInt(t.split(':')[0]);const pm=t.t
 function renderTable(){
   const tbody=document.getElementById('tableBody');const minRate=parseInt(document.getElementById('minRate').value)||70;const sortBy=document.getElementById('sortBy')?.value||'rate';const dirFilter=document.getElementById('dirFilter')?.value||'all';const teamFilter=document.getElementById('teamFilter')?.value||'all';const timeFilter=document.getElementById('timeFilter')?.value||'all';
   const allowedProps=TAB_PROPS[activeTab];
-  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
-  data=[...data].sort((a,b)=>{if(sortBy==='streak')return(b.streak||0)-(a.streak||0);if(sortBy==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(sortBy==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(sortBy==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
+  const _sBlk=allData.length>0&&allData.every(p=>p.noStats);
+  const minBooks=_sBlk?parseInt(document.getElementById('minBooks')?.value||10):0;
+  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if(p.noStats&&minBooks>0&&(p.bookCount||0)<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
+  const _statsBlocked2 = allData.length > 0 && allData.every(p=>p.noStats);
+  const effectiveSort = (_statsBlocked2 && sortBy==='rate') ? 'books' : sortBy;
+  if(_statsBlocked2 && sortBy==='rate'){const sel=document.getElementById('sortBy');if(sel&&sel.value==='rate')sel.value='books';}
+  data=[...data].sort((a,b)=>{if(effectiveSort==='books')return(b.bookCount||0)-(a.bookCount||0);if(effectiveSort==='streak')return(b.streak||0)-(a.streak||0);if(effectiveSort==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(effectiveSort==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(effectiveSort==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
   if(!data.length){tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><div class="empty-icon">🔍</div><p>No props at ${minRate}%+.<br>${allData.length===0?'Run the scan first.':'Try lowering the rate or changing filters.'}</p></div></td></tr>`;return;}
   tbody.innerHTML=data.map(p=>{
     const rate=p.noStats?null:(p.rate||0),ip=p.isPitcher,rc=rate===null?'muted':rate>=90?'elite':rate>=80?'strong':'solid',ec=rate===null?'muted':rate>=90?'fire':rate>=80?'strong':'ok';
