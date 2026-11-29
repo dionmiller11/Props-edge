@@ -2380,25 +2380,28 @@ if (url.pathname.startsWith('/moneypuck/')) {
         `https://api.the-odds-api.com/v4/sports/${cfg.oddsKey}/events?apiKey=${oddsApiKey}&dateFormat=iso`, {}, 8000);
       if (!evRes.ok) return new Response(JSON.stringify({ ok: false, error: `Odds API events ${evRes.status}` }), { headers: cors });
       const events = await evRes.json();
+      // Include games from today ET, plus any that started in last 3 hours (in-progress)
       const todayEvents = events.filter(ev => {
         if (!ev.commence_time) return false;
         const evET = new Date(new Date(ev.commence_time).getTime() + etOffset * 3600000);
-        return evET.toISOString().split('T')[0] === todayET;
+        const evDay = evET.toISOString().split('T')[0];
+        const ageMs = Date.now() - new Date(ev.commence_time).getTime();
+        return evDay === todayET || (ageMs > 0 && ageMs < 4 * 3600000);
       });
 
-      if (!todayEvents.length) return new Response(JSON.stringify({ ok: true, sport: sport.toUpperCase(), count: 0, props: [], source: 'odds-api' }), { headers: cors });
+      if (!todayEvents.length) return new Response(JSON.stringify({ ok: true, sport: sport.toUpperCase(), count: 0, props: [], debug: { totalEvents: events.length, todayET }, source: 'odds-api' }), { headers: cors });
 
-      // Fetch props for each event, collect all into unified format
+      // Fetch props for all events in parallel (faster, avoids sequential timeout)
       const props = [];
       const seen = new Set();
-      for (const ev of todayEvents) {
+      const eventResults = await Promise.all(todayEvents.map(async ev => {
         const game = `${ev.away_team} @ ${ev.home_team}`;
         const gameTime = ev.commence_time || '';
         try {
           const pRes = await fetchWithTimeout(
             `https://api.the-odds-api.com/v4/sports/${cfg.oddsKey}/events/${ev.id}/odds?apiKey=${oddsApiKey}&regions=us&markets=${cfg.markets}&oddsFormat=american&dateFormat=iso`,
-            {}, 8000);
-          if (!pRes.ok) continue;
+            {}, 10000);
+          if (!pRes.ok) return null;
           const pData = await pRes.json();
           // Build consensus lines across bookmakers
           const playerMarketMap = {}; // "player|market" → {over:[odds], under:[odds], line}
@@ -2416,11 +2419,10 @@ if (url.pathname.startsWith('/moneypuck/')) {
             }
           }
           const avg = arr => arr.length ? Math.round(arr.reduce((a,b)=>a+b,0)/arr.length) : null;
+          const evProps = [];
           for (const [k, pm] of Object.entries(playerMarketMap)) {
-            if (seen.has(k)) continue;
-            seen.add(k);
             const marketName = Object.entries(cfg.marketMap).find(([mk]) => mk === pm.market)?.[1] || pm.market;
-            props.push({
+            evProps.push({
               player: pm.player,
               market: marketName,
               line: pm.line,
@@ -2430,7 +2432,16 @@ if (url.pathname.startsWith('/moneypuck/')) {
               gameTime,
             });
           }
-        } catch(e) { continue; }
+          return evProps;
+        } catch(e) { return null; }
+      }));
+      // Merge parallel results, dedup by player|market
+      for (const evProps of eventResults) {
+        if (!evProps) continue;
+        for (const p of evProps) {
+          const k = `${p.player}|${p.market}`;
+          if (!seen.has(k)) { seen.add(k); props.push(p); }
+        }
       }
       return new Response(JSON.stringify({ ok: true, sport: sport.toUpperCase(), count: props.length, props, source: 'odds-api' }), { headers: cors });
     } catch(e) {
