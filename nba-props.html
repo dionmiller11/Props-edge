@@ -598,17 +598,21 @@ async function runScan(){
           else if (pm.propKey === 'reboundsAssists') cols = ['REB','AST'];
           if (!cols.length) return;
           const arrays = await Promise.all(cols.map(c => getNBAStatVals(playerId, c)));
-          if (arrays.some(a => !a)) return;
-          const len = Math.min(...arrays.map(a => a.length));
-          vals = Array.from({length: len}, (_, gi) => arrays.reduce((s, a) => s + (a[gi] || 0), 0));
+          if (!arrays.some(a => !a)) {
+            const len = Math.min(...arrays.map(a => a.length));
+            vals = Array.from({length: len}, (_, gi) => arrays.reduce((s, a) => s + (a[gi] || 0), 0));
+          }
+          // else vals stays null → noStats=true → prop shown without hit rate
         }
 
-        if (!vals || vals.length < 3) return;
+        const noStats = !vals || vals.length < 3;
 
         // Try both OVER and UNDER — keep whichever meets minRate
         for (const direction of ['OVER', 'UNDER']) {
-          const stats = calcHitStats(vals, pm.line, direction, 20);
-          if (!stats) continue;
+          const stats = noStats ? null : calcHitStats(vals, pm.line, direction, 20);
+          // If no stats data, still show prop with neutral rate so user can see lines
+          const effectiveRate = noStats ? 50 : (stats ? stats.rate : 0);
+          if (!noStats && !stats) continue;
 
           const propLabel = PROP_LABELS[pm.propKey] || pm.propKey;
           const bestOdds = direction === 'OVER' ? pm.overOdds : pm.underOdds;
@@ -625,17 +629,18 @@ async function runScan(){
             prop: propLabel + ' ' + (direction === 'OVER' ? 'O' : 'U') + pm.line,
             line: String(pm.line),
             direction,
-            rate: stats.rate,
-            weightedRate: stats.weightedRate,
-            trend: stats.trend,
-            hits: stats.hits,
-            games: stats.games,
-            last10: stats.last10,
-            streak: stats.streak,
-            hotStreak: stats.streak >= 3,
+            rate: noStats ? null : stats.rate,
+            weightedRate: noStats ? null : stats.weightedRate,
+            trend: noStats ? null : stats.trend,
+            hits: noStats ? null : stats.hits,
+            games: noStats ? null : stats.games,
+            last10: noStats ? [] : stats.last10,
+            streak: noStats ? 0 : stats.streak,
+            hotStreak: noStats ? false : stats.streak >= 3,
+            noStats,
             opposingTeam: pm.opposingTeam,
             gameTime: pm.gameTime,
-            matchupGrade: stats.rate >= 90 ? 'A' : stats.rate >= 80 ? 'B' : 'C',
+            matchupGrade: noStats ? '?' : (stats.rate >= 90 ? 'A' : stats.rate >= 80 ? 'B' : 'C'),
             matchupNote: 'vs ' + pm.opposingTeam,
             bestOdds,
             bookCount,
@@ -650,20 +655,30 @@ async function runScan(){
 
     setProgress(95,'Sorting…');
     const seen = {};
+    const hasStats = results.some(p => !p.noStats);
     allData = results
       .filter(p => {
         const k = p.player + p.propKey + p.direction;
-        if (seen[k] && seen[k] >= p.rate) return false;
-        seen[k] = p.rate;
+        const r = p.rate ?? -1;
+        if (seen[k] !== undefined && seen[k] >= r) return false;
+        seen[k] = r;
         return true;
       })
-      .sort((a, b) => (b.rate || 0) - (a.rate || 0));
+      .sort((a, b) => {
+        // Props with real stats first, sorted by rate; no-stats props sorted by book count
+        if (!a.noStats && b.noStats) return -1;
+        if (a.noStats && !b.noStats) return 1;
+        if (a.noStats && b.noStats) return (b.bookCount||0) - (a.bookCount||0);
+        return (b.rate || 0) - (a.rate || 0);
+      });
 
     hideProgress(); populateTeamFilter(); renderTable(); updateSummary();
     document.getElementById('summary').style.display = 'grid';
     ['exportBtn','parlayBtn','obsidianBtn'].forEach(id => document.getElementById(id).style.display = 'inline-block');
-    document.getElementById('dataTs').textContent = 'NBA.com + Odds API · ' + new Date().toLocaleTimeString();
-    setStatus('done', '✅ ' + allData.length + ' NBA prop edges (last 20 games) — ' + new Date().toLocaleTimeString());
+    const statsNote = hasStats ? 'NBA.com + Odds API' : 'Odds API (NBA.com stats unavailable)';
+    document.getElementById('dataTs').textContent = statsNote + ' · ' + new Date().toLocaleTimeString();
+    const edgeCount = hasStats ? allData.filter(p=>!p.noStats).length : allData.length;
+    setStatus('done', '✅ ' + edgeCount + ' NBA props' + (hasStats ? ' edges (last 20 games)' : ' — lines only (stats blocked)') + ' — ' + new Date().toLocaleTimeString());
     document.getElementById('lastRun').textContent = 'Last run: ' + new Date().toLocaleString();
     if (window.savePropsSnapshot) window.savePropsSnapshot(allData, 'NBA');
     saveLineHistory(allData || []);
@@ -678,20 +693,20 @@ function toHr(t){if(!t)return 999;const h=parseInt(t.split(':')[0]);const pm=t.t
 function renderTable(){
   const tbody=document.getElementById('tableBody');const minRate=parseInt(document.getElementById('minRate').value)||70;const sortBy=document.getElementById('sortBy')?.value||'rate';const dirFilter=document.getElementById('dirFilter')?.value||'all';const teamFilter=document.getElementById('teamFilter')?.value||'all';const timeFilter=document.getElementById('timeFilter')?.value||'all';
   const allowedProps=TAB_PROPS[activeTab];
-  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if((p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
+  let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
   data=[...data].sort((a,b)=>{if(sortBy==='streak')return(b.streak||0)-(a.streak||0);if(sortBy==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(sortBy==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(sortBy==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
   if(!data.length){tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><div class="empty-icon">🔍</div><p>No props at ${minRate}%+.<br>${allData.length===0?'Run the scan first.':'Try lowering the rate or changing filters.'}</p></div></td></tr>`;return;}
   tbody.innerHTML=data.map(p=>{
-    const rate=p.rate||0,ip=p.isPitcher,rc=rate>=90?'elite':rate>=80?'strong':'solid',ec=rate>=90?'fire':rate>=80?'strong':'ok';
-    const _cs=(()=>{const streak=p.streak||0,odds=p.bestOdds,goodOdds=!odds||odds>=-130,bookSignal=!p.bookCount||p.bookCount>=8,bookAgree=!p.bookAgreePct||p.bookAgreePct>=60;if(rate>=80&&streak>=2&&goodOdds&&bookSignal&&bookAgree){return(p.bookCount>=15&&p.bookAgreePct>=75)||rate>=90?'sharp':'standard';}return null;})();
-    const el=_cs==='sharp'?'🔥 SHARP':_cs==='standard'?'⚡ CONSENSUS':rate>=90?'🔥 ELITE':rate>=80?'✅ STRONG':'📈 SOLID';
-    const ecFinal=_cs==='sharp'?'fire':_cs==='standard'?'consensus':ec;
+    const rate=p.noStats?null:(p.rate||0),ip=p.isPitcher,rc=rate===null?'muted':rate>=90?'elite':rate>=80?'strong':'solid',ec=rate===null?'muted':rate>=90?'fire':rate>=80?'strong':'ok';
+    const _cs=rate===null?null:(()=>{const streak=p.streak||0,odds=p.bestOdds,goodOdds=!odds||odds>=-130,bookSignal=!p.bookCount||p.bookCount>=8,bookAgree=!p.bookAgreePct||p.bookAgreePct>=60;if(rate>=80&&streak>=2&&goodOdds&&bookSignal&&bookAgree){return(p.bookCount>=15&&p.bookAgreePct>=75)||rate>=90?'sharp':'standard';}return null;})();
+    const el=rate===null?'📋 LINE':_cs==='sharp'?'🔥 SHARP':_cs==='standard'?'⚡ CONSENSUS':rate>=90?'🔥 ELITE':rate>=80?'✅ STRONG':'📈 SOLID';
+    const ecFinal=rate===null?'muted':_cs==='sharp'?'fire':_cs==='standard'?'consensus':ec;
     const spark=`<div class="sparkline">${(p.last10||[]).map(v=>`<div class="spark-dot ${v?'hit':'miss'}"></div>`).join('')}</div>`;
     const st=(p.streak||0)>=3?`<span class="streak-badge hot">🔥${p.streak}G</span>`:(p.streak>0?`<span class="streak-badge hot">${p.streak}G</span>`:'<span class="streak-badge cold">—</span>');
     const dir=p.direction||'OVER',dc=dir==='OVER'?'var(--accent2)':'var(--miss)',op=p.bestOdds;
     const lineHtml=`<div><span style="font-size:11px;font-weight:700;color:${dc}">${dir==='OVER'?'▲ OVER':'▼ UNDER'} ${p.line}</span>${lineSparkHtml(p)}<br>${op?`<span style="font-size:10px;color:${dc}">${op>0?'+':''}${op}</span>`:'<span style="color:var(--muted);font-size:10px">—</span>'}</div>`;
     const timeStr=p.gameTime?` · ${esc(p.gameTime)}`:'';
-    return`<tr class="${p.b2b?'b2b-fade':''}"><td><div class="player-name">${esc(p.player)}<span class="lm-badge">NBA</span>${p.b2b?'<span class="b2b-badge">⚠️ B2B</span>':''}</div><div class="sub-text">${esc(p.team)} vs ${esc(p.opposingTeam||'—')}${timeStr}</div></td><td class="hide-mobile"><span style="color:var(--muted);font-size:11px">${esc(p.team)}</span></td><td><span class="prop-type ${ip?'pitcher':''}">${esc(p.prop)}</span></td><td>${lineHtml}</td><td><span class="hit-rate ${ip?'purple':rc}">${rate}%</span> <span style="font-size:10px;font-weight:700;color:${dc}">${dir==='OVER'?'▲':'▼'}</span><br>${p.trend?`<span style="font-size:10px;font-weight:700;color:${p.trend==='▲'?'var(--accent2)':'var(--miss)'}">${p.trend}${p.weightedRate}% wtd</span><br>`:''}<span style="font-size:10px;color:var(--muted)">${p.hits}/${p.games} ${dir}</span></td><td>${spark}</td><td class="hide-mobile-sm"><span style="font-size:10px;color:var(--muted)">${esc(p.matchupNote||'—')}${defBadge(p.opposingTeam)}</span></td><td class="hide-mobile-sm">${st}</td><td class="hide-mobile-sm"><span class="edge-badge ${ip?'purple':ecFinal}" ${_cs==='sharp'?'style=\\"background:rgba(255,215,0,.2);color:var(--gold);border-color:rgba(255,215,0,.4)\\"':''}>${el}</span></td><td class="hide-mobile-sm mse-col">${renderMSECell(p)}</td><td><button class="add-parlay-btn" id="pb-${esc(p.player+p.prop)}" onclick='addToParlay(${JSON.stringify({player:p.player,team:p.team,prop:p.prop,line:p.line,direction:dir,rate:p.rate,sport:"NBA"})})'>+</button> <button class="add-parlay-btn" style="margin-left:3px;background:rgba(0,212,255,.1);color:var(--accent);border-color:rgba(0,212,255,.2)" onclick='addToSGP({player:p.player,team:p.team,prop:p.prop,line:p.line,direction:dir,rate:p.rate,sport:"NBA",propType:p.propType||p.prop})' title="Add to SGP">🎰</button></td><td><button class="add-parlay-btn" onclick="logBet(${JSON.stringify(p).replace(/"/g,'&quot;')})" title="Log to Bet Tracker">📋</button></td></tr>`;
+    return`<tr class="${p.b2b?'b2b-fade':''}"><td><div class="player-name">${esc(p.player)}<span class="lm-badge">NBA</span>${p.b2b?'<span class="b2b-badge">⚠️ B2B</span>':''}</div><div class="sub-text">${esc(p.team)} vs ${esc(p.opposingTeam||'—')}${timeStr}</div></td><td class="hide-mobile"><span style="color:var(--muted);font-size:11px">${esc(p.team)}</span></td><td><span class="prop-type ${ip?'pitcher':''}">${esc(p.prop)}</span></td><td>${lineHtml}</td><td><span class="hit-rate ${ip?'purple':rc}">${rate===null?'N/A':rate+'%'}</span> <span style="font-size:10px;font-weight:700;color:${dc}">${dir==='OVER'?'▲':'▼'}</span><br>${p.trend?`<span style="font-size:10px;font-weight:700;color:${p.trend==='▲'?'var(--accent2)':'var(--miss)'}">${p.trend}${p.weightedRate}% wtd</span><br>`:''}<span style="font-size:10px;color:var(--muted)">${rate===null?'no stats':''+p.hits+'/'+p.games+' '+dir}</span></td><td>${spark}</td><td class="hide-mobile-sm"><span style="font-size:10px;color:var(--muted)">${esc(p.matchupNote||'—')}${defBadge(p.opposingTeam)}</span></td><td class="hide-mobile-sm">${st}</td><td class="hide-mobile-sm"><span class="edge-badge ${ip?'purple':ecFinal}" ${_cs==='sharp'?'style=\\"background:rgba(255,215,0,.2);color:var(--gold);border-color:rgba(255,215,0,.4)\\"':''}>${el}</span></td><td class="hide-mobile-sm mse-col">${renderMSECell(p)}</td><td><button class="add-parlay-btn" id="pb-${esc(p.player+p.prop)}" onclick='addToParlay(${JSON.stringify({player:p.player,team:p.team,prop:p.prop,line:p.line,direction:dir,rate:p.rate,sport:"NBA"})})'>+</button> <button class="add-parlay-btn" style="margin-left:3px;background:rgba(0,212,255,.1);color:var(--accent);border-color:rgba(0,212,255,.2)" onclick='addToSGP({player:p.player,team:p.team,prop:p.prop,line:p.line,direction:dir,rate:p.rate,sport:"NBA",propType:p.propType||p.prop})' title="Add to SGP">🎰</button></td><td><button class="add-parlay-btn" onclick="logBet(${JSON.stringify(p).replace(/"/g,'&quot;')})" title="Log to Bet Tracker">📋</button></td></tr>`;
   }).join('');
 }
 function updateSummary(){const m=parseInt(document.getElementById('minRate').value)||70;const q=allData.filter(p=>(p.rate||0)>=m);document.getElementById('s-total').textContent=q.length;document.getElementById('s-fire').textContent=q.filter(p=>(p.rate||0)>=90).length;document.getElementById('s-strong').textContent=q.filter(p=>(p.rate||0)>=80&&(p.rate||0)<90).length;document.getElementById('s-pitchers').textContent=q.filter(p=>p.propKey==='pointsReboundsAssists').length;}
