@@ -209,7 +209,7 @@ var PITCHER_PROPS=[];
 var TAB_PROPS={all:null,hitter:null,pitcher:[],hits:['points'],total_bases:['rebounds'],rbi:['assists'],runs:['threePointersMade'],strikeouts:['steals'],hits_allowed:['blocks'],walks:['pointsReboundsAssists'],earned_runs:['turnovers']};
 var TAB_TITLES={all:'🏀 ALL NBA PROPS',hitter:'🏀 ALL PROPS',pitcher:'',hits:'🏀 POINTS',total_bases:'💪 REBOUNDS',rbi:'🎯 ASSISTS',runs:'3️⃣ 3-POINTERS',strikeouts:'🤲 STEALS',hits_allowed:'🚫 BLOCKS',walks:'📊 PTS+REB+AST',earned_runs:'🔄 TURNOVERS'};
 var today=new Date(),todayStr=today.toISOString().split('T')[0];
-var allData=[],activeTab='all',edgeOnly=false,parlayLegs=[],statsBlocked=false;
+var allData=[],activeTab='all',edgeOnly=false,parlayLegs=[],statsBlocked=false,dataSource='Linemate';
 document.getElementById('dateBadge').textContent=today.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
 const _WORKER = 'https://line-monitor.dion-miller11.workers.dev';
 // Load keys from KV on startup so Odds API key syncs from Mac → iPhone
@@ -495,7 +495,7 @@ async function runScan(){
 
   try {
     setProgress(10, 'Fetching today\'s NBA props from Linemate…');
-    var lmProps = [], dataSource = 'Linemate';
+    var lmProps = []; dataSource = 'Linemate';
     var lmRes = await fetch('https://line-monitor.dion-miller11.workers.dev/props/nba');
     if (!lmRes.ok) throw new Error('Props worker error: ' + lmRes.status);
     var lmData = await lmRes.json();
@@ -703,7 +703,18 @@ async function runScan(){
     document.getElementById('summary').style.display = _statsBlocked ? 'none' : 'grid';
     document.getElementById('statsBlockedBanner').style.display = _statsBlocked ? 'flex' : 'none';
     document.getElementById('minBooksGroup').style.display = _statsBlocked ? 'flex' : 'none';
-    if (_statsBlocked) { const s=document.getElementById('sortBy'); if(s&&s.value==='rate') s.value='books'; }
+    if (_statsBlocked) {
+      const s=document.getElementById('sortBy'); if(s&&s.value==='rate') s.value='books';
+      // Set sensible MIN BOOKS default based on data source
+      const mbEl=document.getElementById('minBooks');
+      const isOA=dataSource==='Odds API';
+      if(mbEl){ mbEl.max=isOA?'8':'30'; mbEl.value=isOA?'3':'10'; }
+      // Update banner text to reflect source
+      const bn=document.getElementById('statsBlockedBanner');
+      if(bn) bn.innerHTML=isOA
+        ? '⚠️ <strong>NBA.com stats unavailable</strong> — lines from Odds API (~2–6 books per prop). Use <strong>MIN BOOKS</strong> filter (try 3+) to narrow the list.'
+        : '⚠️ <strong>NBA.com stats unavailable</strong> — no hit rates. Sorted by book count. Use <strong>MIN BOOKS</strong> filter above to cut the list down.';
+    }
     ['exportBtn','parlayBtn','obsidianBtn'].forEach(id => document.getElementById(id).style.display = 'inline-block');
     const statsNote = hasStats ? 'NBA.com + Odds API' : 'Odds API (NBA.com stats unavailable)';
     document.getElementById('dataTs').textContent = statsNote + ' · ' + new Date().toLocaleTimeString();
@@ -724,7 +735,8 @@ function renderTable(){
   const tbody=document.getElementById('tableBody');const minRate=parseInt(document.getElementById('minRate').value)||70;const sortBy=document.getElementById('sortBy')?.value||'rate';const dirFilter=document.getElementById('dirFilter')?.value||'all';const teamFilter=document.getElementById('teamFilter')?.value||'all';const timeFilter=document.getElementById('timeFilter')?.value||'all';
   const allowedProps=TAB_PROPS[activeTab];
   const _sBlk=statsBlocked;
-  const minBooks=_sBlk?(parseInt(document.getElementById('minBooks')?.value)||10):0;
+  const _isOddsApi=dataSource==='Odds API';
+  const minBooks=_sBlk?(parseInt(document.getElementById('minBooks')?.value)||(_isOddsApi?2:10)):0;
   let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if(p.noStats&&minBooks>0&&(p.bookCount||0)<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
   data=[...data].sort((a,b)=>{if(sortBy==='books')return(b.bookCount||0)-(a.bookCount||0);/* bookCount set at scan time */if(sortBy==='streak')return(b.streak||0)-(a.streak||0);if(sortBy==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(sortBy==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(sortBy==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
   if(!data.length){tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><div class="empty-icon">🔍</div><p>No props at ${minRate}%+.<br>${allData.length===0?'Run the scan first.':'Try lowering the rate or changing filters.'}</p></div></td></tr>`;return;}
@@ -738,7 +750,8 @@ function renderTable(){
     if (_noStatsMode) {
       // Simple view: Player | Prop | Line/Direction | Books | Log
       const bc = p.bookCount||0;
-      const bookBar = `<span style="font-size:11px;font-weight:700;color:${bc>=15?'var(--accent2)':bc>=10?'var(--fg)':'var(--muted)'}">${bc} 📚</span>`;
+      const _isOA=dataSource==='Odds API';
+      const bookBar = `<span style="font-size:11px;font-weight:700;color:${_isOA?(bc>=5?'var(--accent2)':bc>=3?'var(--fg)':'var(--muted)'):(bc>=15?'var(--accent2)':bc>=10?'var(--fg)':'var(--muted)')}">${bc} 📚</span>`;
       const oddsStr = op ? `<span style="font-size:10px;color:${dc}">${op>0?'+':''}${op}</span>` : '';
       return`<tr><td><div class="player-name">${esc(p.player)}</div><div class="sub-text">${esc(p.team)} vs ${esc(p.opposingTeam||'—')}${timeStr}</div></td><td><span class="prop-type">${esc(p.prop)}</span></td><td><span style="font-size:12px;font-weight:700;color:${dc}">${dir==='OVER'?'▲ OVER':'▼ UNDER'} ${p.line}</span><br>${oddsStr}</td><td>${bookBar}<br><span style="font-size:10px;color:var(--muted)">${p.bookAgreePct||'?'}% ${dir}</span></td><td><button class="add-parlay-btn" onclick="logBet(${JSON.stringify(p).replace(/"/g,'&quot;')})" title="Log to Bet Tracker">📋</button></td></tr>`;
     }
