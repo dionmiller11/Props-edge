@@ -617,6 +617,99 @@ async function fetchTeamStats(sport, teamId){
   }catch(e){ return null; }
 }
 
+// ── FETCH RECENT TEAM FORM (last N games) ──
+const recentFormCache = {};
+async function fetchRecentTeamForm(sport, teamId, n=10){
+  const key = sport.key+'_'+teamId+'_recent'+n;
+  if(recentFormCache[key]) return recentFormCache[key];
+  try{
+    // Pull last N completed games from ESPN team schedule
+    const url = `https://site.api.espn.com/apis/site/v2/sports/${sport.path}/teams/${teamId}/schedule?limit=15&seasontype=2`;
+    const res = await fetch(url);
+    if(!res.ok) return null;
+    const data = await res.json();
+    const events = (data.events||[]).filter(e=>{
+      const status = e.competitions?.[0]?.status?.type?.completed;
+      return status === true;
+    }).slice(-n);
+    if(events.length < 3) return null; // not enough data
+
+    let totalPts = 0, totalOppPts = 0, homePts = 0, homeOppPts = 0, homeGames = 0, awayPts = 0, awayOppPts = 0, awayGames = 0;
+    let lastGameDate = null;
+
+    for(const evt of events){
+      const comp = evt.competitions?.[0];
+      const isHome = comp?.competitors?.find(c=>c.id===teamId||c.team?.id===String(teamId))?.homeAway === 'home';
+      const teamComp = comp?.competitors?.find(c=>c.id===teamId||c.team?.id===String(teamId));
+      const oppComp  = comp?.competitors?.find(c=>c.id!==teamId&&c.team?.id!==String(teamId));
+      const pts    = parseFloat(teamComp?.score)||0;
+      const oppPts = parseFloat(oppComp?.score)||0;
+      if(!pts && !oppPts) continue;
+      totalPts += pts; totalOppPts += oppPts;
+      if(isHome){ homePts += pts; homeOppPts += oppPts; homeGames++; }
+      else       { awayPts += pts; awayOppPts += oppPts; awayGames++; }
+      if(!lastGameDate) lastGameDate = evt.date || null;
+    }
+
+    const count = events.length;
+    const result = {
+      avgPts:    totalPts / count,
+      avgOppPts: totalOppPts / count,
+      homeAvgPts:    homeGames > 1 ? homePts / homeGames : null,
+      homeAvgOppPts: homeGames > 1 ? homeOppPts / homeGames : null,
+      awayAvgPts:    awayGames > 1 ? awayPts / awayGames : null,
+      awayAvgOppPts: awayGames > 1 ? awayOppPts / awayGames : null,
+      lastGameDate,
+      count,
+    };
+    recentFormCache[key] = result;
+    return result;
+  }catch(e){ return null; }
+}
+
+// ── CHECK BACK-TO-BACK (played yesterday?) ──
+function isB2B(lastGameDate){
+  if(!lastGameDate) return false;
+  try{
+    const last = new Date(lastGameDate);
+    const today = new Date();
+    const diffMs = today - last;
+    const diffDays = diffMs / (1000 * 60 * 60 * 24);
+    return diffDays < 1.5; // played within ~36 hours
+  }catch(e){ return false; }
+}
+
+// ── BUILD TEAM SCORING INPUTS WITH RECENT FORM + H/A SPLITS ──
+// Returns {off, def} blended from recent form + season avg, with home/away split and B2B adjustment
+function blendStats(recentForm, seasonStats, statNames, sportDefault, isHomeGame){
+  // Pull season-average off/def
+  const sOff = seasonStats?.[statNames.off] || seasonStats?.['pointsPerGame'] || seasonStats?.['avgPoints'] || sportDefault;
+  const sDef = seasonStats?.[statNames.def] || seasonStats?.['opponentPointsPerGame'] || seasonStats?.['avgPointsAllowed'] || sportDefault;
+
+  if(!recentForm) return { off: sOff, def: sDef, b2b: false };
+
+  // Pick home/away recent split if available, else use overall recent
+  const rOff = isHomeGame
+    ? (recentForm.homeAvgPts    ?? recentForm.avgPts)
+    : (recentForm.awayAvgPts    ?? recentForm.avgPts);
+  const rDef = isHomeGame
+    ? (recentForm.homeAvgOppPts ?? recentForm.avgOppPts)
+    : (recentForm.awayAvgOppPts ?? recentForm.avgOppPts);
+
+  // Weight recent form 60%, season average 40% — recent form is more predictive
+  const off = rOff * 0.60 + sOff * 0.40;
+  const def = rDef * 0.60 + sDef * 0.40;
+
+  const b2b = isB2B(recentForm.lastGameDate);
+  const B2B_PENALTY = 0.95; // 5% scoring reduction on back-to-back
+  return {
+    off: b2b ? off * B2B_PENALTY : off,
+    def: b2b ? def * B2B_PENALTY : def,
+    b2b,
+    recentCount: recentForm.count,
+  };
+}
+
 // ── FETCH TEAM IDs FROM SCOREBOARD ──
 async function fetchTeamIds(sport, gameId){
   try{
@@ -727,20 +820,29 @@ async function runSimsForGames(games, sportObj){
       const ids = await fetchTeamIds(sportObj, g.id);
       if(!ids?.homeId||!ids?.awayId) continue;
 
-      const [awayStats, homeStats] = await Promise.all([
+      // Fetch season stats + recent form in parallel
+      const [awayStats, homeStats, awayForm, homeForm] = await Promise.all([
         fetchTeamStats(sportObj, ids.awayId),
         fetchTeamStats(sportObj, ids.homeId),
+        fetchRecentTeamForm(sportObj, ids.awayId, 10),
+        fetchRecentTeamForm(sportObj, ids.homeId, 10),
       ]);
 
-      const awayOff = awayStats?.[statNames.off] || awayStats?.['pointsPerGame'] || awayStats?.['avgPoints'] || awayStats?.['avgGoals'] || sportDefault;
-      const awayDef = awayStats?.[statNames.def] || awayStats?.['opponentPointsPerGame'] || awayStats?.['avgPointsAllowed'] || awayStats?.['avgGoalsAllowed'] || sportDefault;
-      const homeOff = homeStats?.[statNames.off] || homeStats?.['pointsPerGame'] || homeStats?.['avgPoints'] || homeStats?.['avgGoals'] || sportDefault;
-      const homeDef = homeStats?.[statNames.def] || homeStats?.['opponentPointsPerGame'] || homeStats?.['avgPointsAllowed'] || homeStats?.['avgGoalsAllowed'] || sportDefault;
+      // Blend recent form (60%) + season avg (40%) with home/away splits + B2B
+      const awayBlend = blendStats(awayForm, awayStats, statNames, sportDefault, false);
+      const homeBlend = blendStats(homeForm, homeStats, statNames, sportDefault, true);
+
+      const awayOff = awayBlend.off;
+      const awayDef = awayBlend.def;
+      const homeOff = homeBlend.off;
+      const homeDef = homeBlend.def;
 
       if(!awayOff||!homeOff) continue;
 
       const sim = simGame(awayOff, homeOff, awayDef, homeDef, g.total||defaultTotal, g.spread, MC_N, sport);
       g.sim = sim;
+      g.awayB2B = awayBlend.b2b;
+      g.homeB2B = homeBlend.b2b;
     }catch(e){ continue; }
   }
 }
@@ -1014,7 +1116,7 @@ function renderLines(){
     return `<div class="game-card ${cardClass}">
       <div class="game-header">
         <div>
-          <div class="game-teams">${esc(g.away)} @ ${esc(g.home)}</div>
+          <div class="game-teams">${esc(g.away)}${g.awayB2B?'<span title="Back-to-back" style="font-size:9px;color:#f97316;margin-left:3px">B2B</span>':''} @ ${esc(g.home)}${g.homeB2B?'<span title="Back-to-back" style="font-size:9px;color:#f97316;margin-left:3px">B2B</span>':''}</div>
           <div style="font-size:10px;color:var(--muted);margin-top:2px">${esc(g.awayRecord)} / ${esc(g.homeRecord)}</div>
         </div>
         <div class="game-meta">
