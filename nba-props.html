@@ -473,9 +473,93 @@ async function loadNBABulkGameLogs(season='2026-27') {
   return _nbaGameLogLoading;
 }
 
+
+// ── ESPN GAME-LOG FALLBACK ──────────────────────────────────────────────
+// stats.nba.com blocks Cloudflare, so when the bulk NBA.com call returns nothing we
+// rebuild each player's last 20 games from ESPN box scores. Finished days are cached in
+// localStorage, so only the first load is slow; later loads fetch just the new days.
+var _useESPN = false, _espnPlayers = null;            // _espnPlayers: normName -> {PTS:[],REB:[],...} newest-first
+var ESPN_LOG_KEY = 'nbaEspnLog_v1', ESPN_DAYS_BACK = 45;
+function espnNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[.'’]/g,'').replace(/\b(jr|sr|ii|iii|iv)\b/g,'').replace(/\s+/g,' ').trim(); }
+function espnLoadStore(){ try{ return JSON.parse(localStorage.getItem(ESPN_LOG_KEY)||'null') || {games:{},days:{}}; }catch(e){ return {games:{},days:{}}; } }
+function espnSaveStore(st){
+  try{ localStorage.setItem(ESPN_LOG_KEY, JSON.stringify(st)); }
+  catch(e){ // quota: drop the oldest half of games and retry once
+    try{ const ids=Object.keys(st.games).sort((a,b)=>st.games[a].d<st.games[b].d?-1:1); ids.slice(0,Math.floor(ids.length/2)).forEach(i=>delete st.games[i]); localStorage.setItem(ESPN_LOG_KEY, JSON.stringify(st)); }catch(e2){}
+  }
+}
+async function espnPool(items, n, fn){ let i=0; await Promise.all(Array.from({length:n},async()=>{ while(i<items.length){ const it=items[i++]; try{ await fn(it); }catch(e){} } })); }
+async function espnGameBox(eventId){
+  const r = await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event='+eventId);
+  if(!r.ok) throw new Error('summary '+r.status);
+  const data = await r.json(), out = {};
+  for(const team of (data.boxscore?.players||[])) for(const cat of (team.statistics||[])){
+    const L = cat.labels||[], ix = k => L.indexOf(k);
+    const iP=ix('PTS'), iR=ix('REB'), iA=ix('AST'), i3=ix('3PT'), iS=ix('STL'), iB=ix('BLK'), iT=ix('TO');
+    if(iP<0) continue;
+    for(const a of (cat.athletes||[])){
+      const st = a.stats||[]; if(!st.length || a.didNotPlay) continue;
+      const n = espnNorm(a.athlete?.displayName); if(!n) continue;
+      const num = (i,v) => i<0 ? 0 : (parseFloat(String(st[i]).split('-')[0])||0);
+      out[n] = [num(iP),num(iR),num(iA),num(i3),num(iS),num(iB),num(iT)];   // PTS,REB,AST,FG3M,STL,BLK,TOV
+    }
+  }
+  return out;
+}
+async function loadESPNGameLogs(progress){
+  if(_espnPlayers) return _espnPlayers;
+  const store = espnLoadStore();
+  const ymd = d => d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
+  const etToday = new Date(new Date().toLocaleString('en-US',{timeZone:'America/New_York'}));
+  const days = [];
+  for(let b=1;b<=ESPN_DAYS_BACK;b++){ const d=new Date(etToday); d.setDate(d.getDate()-b); const k=ymd(d); if(!store.days[k]) days.push(k); }
+  let doneDays = 0;
+  if(days.length){
+    progress && progress('Building NBA game logs from ESPN ('+days.length+' new days)…');
+    await espnPool(days, 6, async k => {
+      const r = await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates='+k);
+      if(!r.ok) return;
+      const evs = (await r.json()).events||[];
+      const fin = evs.filter(e=>e.status?.type?.completed);
+      await espnPool(fin.filter(e=>!store.games[e.id]), 6, async e => {
+        const box = await espnGameBox(e.id);
+        if(Object.keys(box).length) store.games[e.id] = { d:k, p:box };
+      });
+      if(fin.length === evs.length) store.days[k] = 1;   // every game that day is final -> never refetch
+      doneDays++; progress && progress('Building NBA game logs from ESPN… day '+doneDays+'/'+days.length);
+    });
+    // prune old games
+    const cutoff = ymd(new Date(etToday.getTime() - 70*86400000));
+    Object.keys(store.games).forEach(i => { if(store.games[i].d < cutoff) delete store.games[i]; });
+    espnSaveStore(store);
+  }
+  const ids = Object.keys(store.games).sort((a,b)=> store.games[a].d<store.games[b].d ? 1 : -1);   // newest first
+  const cols = ['PTS','REB','AST','FG3M','STL','BLK','TOV'], pl = {};
+  for(const id of ids) for(const [n, v] of Object.entries(store.games[id].p)){
+    const o = pl[n] || (pl[n] = {PTS:[],REB:[],AST:[],FG3M:[],STL:[],BLK:[],TOV:[]});
+    if(o.PTS.length >= 20) continue;
+    cols.forEach((c,i)=>o[c].push(v[i]));
+  }
+  _espnPlayers = pl;
+  console.log('ESPN NBA game logs:', Object.keys(pl).length, 'players from', ids.length, 'games');
+  return pl;
+}
+function espnPlayerKey(name){
+  if(!_espnPlayers) return null;
+  const n = espnNorm(name);
+  if(_espnPlayers[n]) return 'espn:'+n;
+  const parts = n.split(' '), last = parts[parts.length-1], fi = parts[0]?.[0];
+  const c = Object.keys(_espnPlayers).filter(k => k.endsWith(' '+last) && k[0]===fi);
+  return c.length===1 ? 'espn:'+c[0] : null;
+}
+
 // Get stat values for a specific player+stat from bulk cache.
 // Falls back to per-player API call if bulk cache empty or player missing.
 async function getNBAStatVals(playerId, statCol) {
+  if (typeof playerId === 'string' && playerId.startsWith('espn:')) {
+    const arr = _espnPlayers?.[playerId.slice(5)]?.[statCol];
+    return arr && arr.length >= 3 ? arr : null;
+  }
   const cache = _nbaGameLogCache || {};
   const playerData = cache[playerId];
   if (playerData && playerData[statCol] && playerData[statCol].length >= 3) {
@@ -569,6 +653,7 @@ async function loadAllPlayerIds() {
   return _playerIdLoading;
 }
 async function getNBAPlayerId(playerName) {
+  if (_useESPN) return espnPlayerKey(playerName);
   if (!_playerIdLoaded) await loadAllPlayerIds();
   return _playerIdCache[playerName] || _playerIdCache[playerName?.toLowerCase()] || null;
 }
@@ -668,6 +753,12 @@ async function runScan(){
       loadAllPlayerIds().catch(() => {}),
       loadNBABulkGameLogs('2026-27').catch(() => {})
     ]);
+    if (!Object.keys(_nbaGameLogCache || {}).length) {
+      try {
+        await loadESPNGameLogs(m => setProgress(52, m));
+        _useESPN = Object.keys(_espnPlayers || {}).length > 50;
+      } catch(e) { console.warn('ESPN game-log fallback failed:', e.message); }
+    }
 
     // For each player+prop, look up stats from bulk cache (no per-player HTTP calls)
     setProgress(60, `Calculating hit rates for ${propEntries.length} props…`);
@@ -815,7 +906,7 @@ async function runScan(){
         : '⚠️ <strong>NBA.com stats unavailable</strong> — no hit rates. Sorted by book count. Use <strong>MIN BOOKS</strong> filter above to cut the list down.';
     }
     ['exportBtn','parlayBtn','obsidianBtn'].forEach(id => document.getElementById(id).style.display = 'inline-block');
-    const statsNote = hasStats ? 'NBA.com + Odds API' : 'Odds API (NBA.com stats unavailable)';
+    const statsNote = hasStats ? (_useESPN ? 'ESPN game logs + Odds API' : 'NBA.com + Odds API') : 'Odds API (no game-log stats)';
     document.getElementById('dataTs').textContent = statsNote + ' · ' + new Date().toLocaleTimeString();
     // Debug: log book count distribution
     const bcDist = {};
