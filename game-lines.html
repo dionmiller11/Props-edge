@@ -648,7 +648,7 @@ async function fetchRecentTeamForm(sport, teamId, n=10){
       totalPts += pts; totalOppPts += oppPts;
       if(isHome){ homePts += pts; homeOppPts += oppPts; homeGames++; }
       else       { awayPts += pts; awayOppPts += oppPts; awayGames++; }
-      if(!lastGameDate) lastGameDate = evt.date || null;
+      if(evt.date && (!lastGameDate || new Date(evt.date) > new Date(lastGameDate))) lastGameDate = evt.date;
     }
 
     const count = events.length;
@@ -679,33 +679,17 @@ function isB2B(lastGameDate){
   }catch(e){ return false; }
 }
 
-// ── BUILD TEAM SCORING INPUTS WITH RECENT FORM + H/A SPLITS ──
-// Returns {off, def} blended from recent form + season avg, with home/away split and B2B adjustment
-function blendStats(recentForm, seasonStats, statNames, sportDefault, isHomeGame){
-  // Pull season-average off/def
+// ── BUILD TEAM SCORING INPUTS: recent form (60%) + season average (40%) ──
+// Home advantage is applied once, explicitly, inside simGame (not via noisy 5-game home/away splits).
+// B2B is informational only: the old 5% scoring cut never fired (it read the oldest game, not the latest) and was too big anyway.
+function blendStats(recentForm, seasonStats, statNames, sportDefault){
   const sOff = seasonStats?.[statNames.off] || seasonStats?.['pointsPerGame'] || seasonStats?.['avgPoints'] || sportDefault;
   const sDef = seasonStats?.[statNames.def] || seasonStats?.['opponentPointsPerGame'] || seasonStats?.['avgPointsAllowed'] || sportDefault;
-
   if(!recentForm) return { off: sOff, def: sDef, b2b: false };
-
-  // Pick home/away recent split if available, else use overall recent
-  const rOff = isHomeGame
-    ? (recentForm.homeAvgPts    ?? recentForm.avgPts)
-    : (recentForm.awayAvgPts    ?? recentForm.avgPts);
-  const rDef = isHomeGame
-    ? (recentForm.homeAvgOppPts ?? recentForm.avgOppPts)
-    : (recentForm.awayAvgOppPts ?? recentForm.avgOppPts);
-
-  // Weight recent form 60%, season average 40% — recent form is more predictive
-  const off = rOff * 0.60 + sOff * 0.40;
-  const def = rDef * 0.60 + sDef * 0.40;
-
-  const b2b = isB2B(recentForm.lastGameDate);
-  const B2B_PENALTY = 0.95; // 5% scoring reduction on back-to-back
   return {
-    off: b2b ? off * B2B_PENALTY : off,
-    def: b2b ? def * B2B_PENALTY : def,
-    b2b,
+    off: recentForm.avgPts*0.60 + sOff*0.40,
+    def: recentForm.avgOppPts*0.60 + sDef*0.40,
+    b2b: isB2B(recentForm.lastGameDate),
     recentCount: recentForm.count,
   };
 }
@@ -725,45 +709,177 @@ async function fetchTeamIds(sport, gameId){
   }catch(e){ return null; }
 }
 
-// ── MONTE CARLO SIM ──
-const MC_N = 10000;
-function simGame(avgPtsA, avgPtsH, avgAllowedA, avgAllowedH, total, spread, n=MC_N, sport=''){
-  // Expected score for each team
+// ── SIM MODEL v2 (market-anchored, sport-calibrated) ──
+// What was wrong in v1 (found Dec 23, 2026):
+//  1. Spread sign was inverted. ESPN's spread is home-perspective (negative = home favored) but v1 treated
+//     positive as home favored, so it "covered" the favorite at 70-80% on almost every game.
+//  2. Score variance was hard-coded (22% / 30% of the mean): far too tight for NFL/NHL, far too wide for NBA.
+//  3. No home-court/field advantage.
+//  4. The sim was treated as the truth instead of a small adjustment to the market line.
+// v2 starts from the market line and moves it only a fraction of the way toward the sim's view, then converts
+// to probabilities with realistic per-sport spreads of outcomes. Exact math (no random draws), pushes excluded.
+const MC_N = 10000;          // kept for back-compat; v2 uses exact probabilities
+const SIM_VER = 2;
+const BET_MIN_PROB = 0.56;   // ~3.6 pts over the 52.4% break-even at -110
+// sdMargin / sdTotal: std-dev of the final result around the market line.  hfa: home advantage in the same units.
+// wMargin / wTotal: share of the final number that comes from the sim (rest = market). These are priors, not fitted.
+const SPORT_MODEL = {
+  NFL:    {sdMargin:13.3, sdTotal:13.2, hfa:1.8,  wMargin:0.15, wTotal:0.30},
+  NCAAFB: {sdMargin:16.0, sdTotal:15.5, hfa:2.8,  wMargin:0.15, wTotal:0.30},
+  NBA:    {sdMargin:12.2, sdTotal:18.5, hfa:2.2,  wMargin:0.15, wTotal:0.30},
+  WNBA:   {sdMargin:11.5, sdTotal:14.5, hfa:2.0,  wMargin:0.15, wTotal:0.30},
+  MLB:    {sdMargin:4.3,  sdTotal:4.4,  hfa:0.2,  wMargin:0.15, wTotal:0.30, mlMargin:true},
+  NHL:    {sdMargin:2.4,  sdTotal:2.4,  hfa:0.15, wMargin:0.15, wTotal:0.30, mlMargin:true, poisson:true},
+};
+
+function normCdf(x){
+  const t = 1/(1+0.2316419*Math.abs(x));
+  const d = 0.3989422804014327*Math.exp(-x*x/2);
+  const p = d*t*(0.319381530+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));
+  return x>0 ? 1-p : p;
+}
+function normInv(p){ // Acklam's approximation
+  const a=[-3.969683028665376e+01,2.209460984245205e+02,-2.759285104469687e+02,1.383577518672690e+02,-3.066479806614716e+01,2.506628277459239e+00];
+  const b=[-5.447609879822406e+01,1.615858368580409e+02,-1.556989798598866e+02,6.680131188771972e+01,-1.328068155288572e+01];
+  const c=[-7.784894002430293e-03,-3.223964580411365e-01,-2.400758277161838e+00,-2.549732539343734e+00,4.374664141464968e+00,2.938163982698783e+00];
+  const d=[7.784695709041462e-03,3.224671290700398e-01,2.445134137142996e+00,3.754408661907416e+00];
+  const pl=0.02425;
+  if(p<pl){ const q=Math.sqrt(-2*Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if(p>1-pl){ const q=Math.sqrt(-2*Math.log(1-p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  const q=p-0.5, r=q*q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+function mlImplied(ml){ return ml<0 ? (-ml)/(-ml+100) : 100/(ml+100); }
+
+// Home-perspective spread (negative = home favored). ESPN's raw sign is unreliable, so find the favorite
+// from odds.details, then moneylines, then the raw sign — same logic the card display and tracker use.
+function homeFavoredOf(g){
+  const detM = (g._oddsDetails||'').match(/([A-Za-z]+)\s*([+-]?\d+)/);
+  if(detM){
+    const fa = detM[1].toUpperCase();
+    if(fa===String(g.home).toUpperCase()) return true;
+    if(fa===String(g.away).toUpperCase()) return false;
+  }
+  if(g.ml_home!=null && g.ml_away!=null && Math.abs(g.ml_home)<=800 && Math.abs(g.ml_away)<=800) return g.ml_home < g.ml_away;
+  return g.spread < 0;
+}
+function homeSpreadOf(g){
+  if(g.spread==null) return null;
+  const m = Math.abs(g.spread);
+  if(m===0) return 0;
+  return homeFavoredOf(g) ? -m : m;
+}
+
+function poissonPmf(lam, K){
+  const out = new Array(K+1); out[0] = Math.exp(-lam);
+  for(let k=1;k<=K;k++) out[k] = out[k-1]*lam/k;
+  return out;
+}
+
+// total: market total or null.  homeSpread: home-perspective spread (negative = home favored) or null.
+// opts.mlHome / opts.mlAway: moneylines (used to anchor NHL/MLB, whose spread is a fixed ±1.5).
+function simGame(avgPtsA, avgPtsH, avgAllowedA, avgAllowedH, total, homeSpread, n=MC_N, sport='', opts={}){
+  const M = SPORT_MODEL[sport] || SPORT_MODEL.NBA;
   const expA = (avgPtsA + avgAllowedH) / 2;
   const expH = (avgPtsH + avgAllowedA) / 2;
-  // NHL: low-scoring Poisson-like — use tighter variance (~30%) with floor of 0.5 goals
-  // Other sports: ~22% variance
-  const isHockey = sport === 'NHL';
-  const varFactor = isHockey ? 0.30 : 0.22;
-  const minSd = isHockey ? 0.8 : 3;
-  const sdA = Math.max(expA * varFactor, minSd);
-  const sdH = Math.max(expH * varFactor, minSd);
-  let overCount = 0, awaySpreadCount = 0, awayWinCount = 0;
-  for(let i=0;i<n;i++){
-    // Box-Muller
-    const u1=Math.random(), u2=Math.random();
-    const z1=Math.sqrt(-2*Math.log(u1))*Math.cos(2*Math.PI*u2);
-    const u3=Math.random(), u4=Math.random();
-    const z2=Math.sqrt(-2*Math.log(u3))*Math.cos(2*Math.PI*u4);
-    const sA = Math.max(0, expA + sdA*z1);
-    const sH = Math.max(0, expH + sdH*z2);
-    if(sA+sH > total) overCount++;
-    if(sA > sH) awayWinCount++;
-    // spread: positive = home favored (away gets points)
-    if(spread!==null){
-      const margin = sA - sH; // away margin
-      if(margin + spread > 0) awaySpreadCount++; // away covers
+  const simT  = expA + expH;
+  const simMA = (expA - expH) - M.hfa;           // expected AWAY margin from the sim, home advantage included
+
+  // Market anchors
+  let mktMA = null;
+  if(M.mlMargin){
+    if(opts.mlHome!=null && opts.mlAway!=null){
+      const iH = mlImplied(opts.mlHome), iA = mlImplied(opts.mlAway);
+      const pH = Math.min(0.97, Math.max(0.03, iH/(iH+iA)));
+      mktMA = -M.sdMargin * normInv(pH);
+    }
+  } else if(homeSpread!=null){
+    mktMA = homeSpread;                           // home -6.5  ->  away margin expected -6.5
+  }
+  const hasTotal = total!=null;
+  const muMA = mktMA!=null ? M.wMargin*simMA + (1-M.wMargin)*mktMA : 0.5*simMA + 0.5*(-M.hfa);
+  const muT  = hasTotal ? M.wTotal*simT + (1-M.wTotal)*total : simT;
+
+  let pOver=null, pUnder=null, pAwayCover=null, pHomeCover=null, pAwayWin;
+  if(M.poisson){
+    const K = 20;
+    const lamA = Math.max(0.2, (muT + muMA)/2), lamH = Math.max(0.2, (muT - muMA)/2);
+    const pa = poissonPmf(lamA, K), ph = poissonPmf(lamH, K);
+    let o=0,u=0,ac=0,hc=0,w=0,mass=0;
+    for(let a=0;a<=K;a++) for(let h=0;h<=K;h++){
+      const p = pa[a]*ph[h]; mass += p;
+      if(hasTotal){ if(a+h>total) o+=p; else if(a+h<total) u+=p; }
+      if(homeSpread!=null){ const d=a-h; if(d>homeSpread) ac+=p; else if(d<homeSpread) hc+=p; }
+      if(a>h) w+=p; else if(a===h) w+=p*0.5;     // regulation tie -> OT/SO coin flip
+    }
+    if(hasTotal && o+u>0){ pOver=o/(o+u); pUnder=u/(o+u); }
+    if(homeSpread!=null && ac+hc>0){ pAwayCover=ac/(ac+hc); pHomeCover=hc/(ac+hc); }
+    pAwayWin = w/mass;
+  } else {
+    const sdM = M.sdMargin, sdT = M.sdTotal;
+    if(hasTotal){
+      const po = 1 - normCdf((Math.floor(total)+0.5 - muT)/sdT);
+      const pu = normCdf((Math.ceil(total)-0.5 - muT)/sdT);
+      pOver = po/(po+pu); pUnder = pu/(po+pu);
+    }
+    if(homeSpread!=null){
+      const pa = 1 - normCdf((Math.floor(homeSpread)+0.5 - muMA)/sdM);   // away covers when away margin > homeSpread
+      const ph = normCdf((Math.ceil(homeSpread)-0.5 - muMA)/sdM);
+      pAwayCover = pa/(pa+ph); pHomeCover = ph/(pa+ph);
+    }
+    pAwayWin = normCdf(muMA/sdM);
+  }
+  const pct = x => x==null ? null : Math.round(x*100);
+  const r1 = x => Math.round(x*10)/10;
+  return {
+    ver: SIM_VER,
+    overPct: pct(pOver),            underPct: pOver==null ? null : 100-pct(pOver),
+    awaySpreadPct: pct(pAwayCover), homeSpreadPct: pAwayCover==null ? null : 100-pct(pAwayCover),
+    awayWinPct: pct(pAwayWin),      homeWinPct: 100-pct(pAwayWin),
+    p: {over:pOver, under:pUnder, awayCover:pAwayCover, homeCover:pHomeCover, awayWin:pAwayWin},
+    projTotal: r1(muT), simTotal: r1(simT),
+    projHomeMargin: r1(-muMA), mktHomeMargin: mktMA==null ? null : r1(-mktMA),
+  };
+}
+
+// BET flags: only sides where the blended probability clears BET_MIN_PROB
+function simBetFlags(g){
+  const s = g.sim; if(!s || !s.p) return [];
+  const out = [];
+  if(g.total!=null && s.p.over!=null){
+    const side = s.p.over>=s.p.under ? 'OVER' : 'UNDER', pr = Math.max(s.p.over, s.p.under);
+    if(pr>=BET_MIN_PROB) out.push({label:`${side} ${g.total}`, pct:Math.round(pr*100)});
+  }
+  const hs = homeSpreadOf(g);
+  if(hs!=null && s.p.homeCover!=null){
+    const homeSide = s.p.homeCover>=s.p.awayCover, pr = Math.max(s.p.homeCover, s.p.awayCover);
+    if(pr>=BET_MIN_PROB){
+      const line = homeSide ? hs : -hs;
+      out.push({label:`${homeSide?g.home:g.away} ${line>0?'+':''}${line}`, pct:Math.round(pr*100)});
     }
   }
-  const awayWinPct = Math.round(awayWinCount/n*100);
-  return {
-    overPct: Math.round(overCount/n*100),
-    underPct: Math.round((n-overCount)/n*100),
-    awaySpreadPct: spread!==null ? Math.round(awaySpreadCount/n*100) : null,
-    homeSpreadPct: spread!==null ? Math.round((n-awaySpreadCount)/n*100) : null,
-    awayWinPct,
-    homeWinPct: 100 - awayWinPct,
-  };
+  return out;
+}
+// The spread row shows the side the sim prefers (not always the favorite), with that side's line.
+function simSpreadPick(g){
+  const hs = homeSpreadOf(g); if(hs==null||!g.sim||g.sim.homeSpreadPct==null) return '';
+  const homeSide = g.sim.homeSpreadPct >= g.sim.awaySpreadPct;
+  const line = homeSide ? hs : -hs;
+  return `${homeSide?g.home:g.away} ${line>0?'+':''}${line}`;
+}
+function simSummaryHtml(g){
+  const s = g.sim; if(!s) return '';
+  const flags = simBetFlags(g);
+  const bits = [];
+  if(g.total!=null) bits.push(`Proj total <b>${s.projTotal}</b> (mkt ${g.total})`);
+  if(s.mktHomeMargin!=null){
+    const f = v => v>0 ? `${esc(g.home)} by ${v}` : v<0 ? `${esc(g.away)} by ${-v}` : 'pick-em';
+    bits.push(`Proj margin <b>${f(s.projHomeMargin)}</b> (mkt ${f(s.mktHomeMargin)})`);
+  }
+  const betHtml = flags.length
+    ? flags.map(f=>`<span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;border-radius:4px;background:rgba(0,255,136,.12);color:var(--accent2);border:1px solid rgba(0,255,136,.35);font-weight:700;font-size:11px">✅ BET ${esc(f.label)} · ${f.pct}%</span>`).join('')
+    : `<span style="color:var(--muted);font-size:11px">No bet — sim is within noise of the market</span>`;
+  return `<div style="margin:4px 0 8px"><div style="font-size:10px;color:var(--muted);margin-bottom:3px">${bits.join(' · ')}</div>${betHtml}</div>`;
 }
 
 // Sport scoring stat names
@@ -797,7 +913,7 @@ async function runSimsForGames(games, sportObj){
         const awayDef=(awayMP&&awayMP.xga60>0)?awayMP.xga60:sportDefault;
         const homeOff=(homeMP&&homeMP.xgf60>0)?homeMP.xgf60:sportDefault;
         const homeDef=(homeMP&&homeMP.xga60>0)?homeMP.xga60:sportDefault;
-        const sim=simGame(awayOff,homeOff,awayDef,homeDef,g.total||defaultTotal,g.spread,MC_N,sport);
+        const sim=simGame(awayOff,homeOff,awayDef,homeDef,g.total??null,homeSpreadOf(g),MC_N,sport,{mlHome:g.ml_home,mlAway:g.ml_away});
         g.sim=sim;
         g.mpAway=awayMP;g.mpHome=homeMP;
         continue;
@@ -811,7 +927,7 @@ async function runSimsForGames(games, sportObj){
         const awayDef=awayEPA?awayEPA.papg:sportDefault;
         const homeOff=homeEPA?homeEPA.ppg:sportDefault;
         const homeDef=homeEPA?homeEPA.papg:sportDefault;
-        const sim=simGame(awayOff,homeOff,awayDef,homeDef,g.total||defaultTotal,g.spread,MC_N,sport);
+        const sim=simGame(awayOff,homeOff,awayDef,homeDef,g.total??null,homeSpreadOf(g),MC_N,sport,{mlHome:g.ml_home,mlAway:g.ml_away});
         g.sim=sim;
         g.epaAway=awayEPA;g.epaHome=homeEPA;
         continue;
@@ -839,7 +955,7 @@ async function runSimsForGames(games, sportObj){
 
       if(!awayOff||!homeOff) continue;
 
-      const sim = simGame(awayOff, homeOff, awayDef, homeDef, g.total||defaultTotal, g.spread, MC_N, sport);
+      const sim = simGame(awayOff, homeOff, awayDef, homeDef, g.total??null, homeSpreadOf(g), MC_N, sport, {mlHome:g.ml_home, mlAway:g.ml_away});
       g.sim = sim;
       g.awayB2B = awayBlend.b2b;
       g.homeB2B = homeBlend.b2b;
@@ -990,7 +1106,7 @@ async function loadAll(){
   const predictions = [];
   for (const g of allGames) {
     if (!g.sim) continue;
-    if (g.total != null) predictions.push({ gameId: g.id, sport: g.sport, away: g.away, home: g.home, betType: 'total', line: g.total, simOverPct: g.sim.overPct, simUnderPct: g.sim.underPct, commence: g.commence });
+    if (g.total != null) predictions.push({ gameId: g.id, sport: g.sport, away: g.away, home: g.home, betType: 'total', line: g.total, simOverPct: g.sim.overPct, simUnderPct: g.sim.underPct, ver: SIM_VER, simProjTotal: g.sim.projTotal, commence: g.commence });
     if (g.spread != null) {
       // Compute homeSpread (always home-perspective: negative = home fav) so worker grades correctly
       let homeFavSim = null;
@@ -999,7 +1115,7 @@ async function loadAll(){
       if(homeFavSim===null&&g.ml_home!=null&&g.ml_away!=null&&Math.abs(g.ml_home)<=800&&Math.abs(g.ml_away)<=800) homeFavSim=g.ml_home<g.ml_away;
       if(homeFavSim===null) homeFavSim=g.spread<0;
       const homeSpreadSim = homeFavSim ? -Math.abs(g.spread) : Math.abs(g.spread);
-      predictions.push({ gameId: g.id, sport: g.sport, away: g.away, home: g.home, betType: 'spread', spread: g.spread, homeSpread: homeSpreadSim, ml_home: g.ml_home, ml_away: g.ml_away, simAwayPct: g.sim.awaySpreadPct, simHomePct: g.sim.homeSpreadPct, commence: g.commence });
+      predictions.push({ gameId: g.id, sport: g.sport, away: g.away, home: g.home, betType: 'spread', spread: g.spread, homeSpread: homeSpreadSim, ml_home: g.ml_home, ml_away: g.ml_away, simAwayPct: g.sim.awaySpreadPct, simHomePct: g.sim.homeSpreadPct, ver: SIM_VER, simProjMargin: g.sim.projHomeMargin, commence: g.commence });
     }
   }
   if (predictions.length) {
@@ -1186,23 +1302,24 @@ function renderLines(){
           </span>
         </div>`:''}
         ${g.sim ? `<div class="sim-section">
-          <div class="sim-title">🎲 MONTE CARLO SIM PROBABILITY (${MC_N.toLocaleString()} RUNS)</div>
+          <div class="sim-title">🎲 SIM PROBABILITY · MARKET-ANCHORED v2</div>
+          ${simSummaryHtml(g)}
           ${g.total!=null?`
           <div class="sim-row">
-            <div class="sim-label" style="color:${g.sim.overPct>=65?'var(--accent2)':g.sim.overPct<=40?'var(--miss)':'var(--muted)'}">O ${g.total}</div>
-            <div class="sim-bar-wrap"><div class="sim-bar-fill" style="width:${g.sim.overPct}%;background:${g.sim.overPct>=65?'var(--accent2)':g.sim.overPct>=55?'var(--gold)':'var(--muted)'}"></div></div>
-            <div class="sim-pct ${g.sim.overPct>=65?'strong':g.sim.overPct>=55?'solid':'weak'}">${g.sim.overPct}%</div>
+            <div class="sim-label" style="color:${g.sim.overPct>=58?'var(--accent2)':g.sim.overPct<=45?'var(--miss)':'var(--muted)'}">O ${g.total}</div>
+            <div class="sim-bar-wrap"><div class="sim-bar-fill" style="width:${g.sim.overPct}%;background:${g.sim.overPct>=58?'var(--accent2)':g.sim.overPct>=55?'var(--gold)':'var(--muted)'}"></div></div>
+            <div class="sim-pct ${g.sim.overPct>=58?'strong':g.sim.overPct>=55?'solid':'weak'}">${g.sim.overPct}%</div>
           </div>
           <div class="sim-row">
-            <div class="sim-label" style="color:${g.sim.underPct>=65?'var(--accent2)':g.sim.underPct<=40?'var(--miss)':'var(--muted)'}">U ${g.total}</div>
-            <div class="sim-bar-wrap"><div class="sim-bar-fill" style="width:${g.sim.underPct}%;background:${g.sim.underPct>=65?'var(--accent2)':g.sim.underPct>=55?'var(--gold)':'var(--muted)'}"></div></div>
-            <div class="sim-pct ${g.sim.underPct>=65?'strong':g.sim.underPct>=55?'solid':'weak'}">${g.sim.underPct}%</div>
+            <div class="sim-label" style="color:${g.sim.underPct>=58?'var(--accent2)':g.sim.underPct<=45?'var(--miss)':'var(--muted)'}">U ${g.total}</div>
+            <div class="sim-bar-wrap"><div class="sim-bar-fill" style="width:${g.sim.underPct}%;background:${g.sim.underPct>=58?'var(--accent2)':g.sim.underPct>=55?'var(--gold)':'var(--muted)'}"></div></div>
+            <div class="sim-pct ${g.sim.underPct>=58?'strong':g.sim.underPct>=55?'solid':'weak'}">${g.sim.underPct}%</div>
           </div>`:''} 
           ${g.sim.awaySpreadPct!=null&&g.spread!=null?`
           <div class="sim-row">
-            <div class="sim-label" style="color:${(spreadTeam===g.home?g.sim.homeSpreadPct:g.sim.awaySpreadPct)>=65?'var(--accent2)':(spreadTeam===g.home?g.sim.homeSpreadPct:g.sim.awaySpreadPct)<=40?'var(--miss)':'var(--muted)'}">${esc(spreadTeam)} ${spread}</div>
-            <div class="sim-bar-wrap"><div class="sim-bar-fill" style="width:${Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)}%;background:${Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)>=65?'var(--accent2)':Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)>=55?'var(--gold)':'var(--muted)'}"></div></div>
-            <div class="sim-pct ${Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)>=65?'strong':Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)>=55?'solid':'weak'}">${Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)}%</div>
+            <div class="sim-label" style="color:${Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)>=58?'var(--accent2)':'var(--muted)'}">${esc(simSpreadPick(g))}</div>
+            <div class="sim-bar-wrap"><div class="sim-bar-fill" style="width:${Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)}%;background:${Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)>=58?'var(--accent2)':Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)>=55?'var(--gold)':'var(--muted)'}"></div></div>
+            <div class="sim-pct ${Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)>=58?'strong':Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)>=55?'solid':'weak'}">${Math.max(g.sim.awaySpreadPct,g.sim.homeSpreadPct)}%</div>
           </div>`:''}
           ${(()=>{
             // ML sim rows — show implied% vs sim% edge
