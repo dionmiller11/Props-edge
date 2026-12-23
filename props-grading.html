@@ -105,6 +105,20 @@ tr:hover td { background: rgba(255,255,255,.02); }
 .actual-val { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
 .empty-icon { font-size: 36px; margin-bottom: 10px; }
+
+/* ── RECORD ── */
+#recordSection { padding: 14px 20px 6px; border-bottom: 1px solid var(--border); }
+#recordSection h2 { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; }
+.rec-head { font-size: 15px; font-weight: 800; margin-bottom: 4px; }
+.rec-note { font-size: 11px; color: var(--muted); margin-bottom: 10px; line-height: 1.5; }
+.rec-grid { display: flex; gap: 14px; flex-wrap: wrap; }
+.rec-tbl { border-collapse: collapse; font-size: 12px; min-width: 250px; margin-bottom: 12px; }
+.rec-tbl caption { text-align: left; font-size: 10px; color: var(--accent2); text-transform: uppercase; letter-spacing: .5px; padding-bottom: 4px; font-weight: 700; }
+.rec-tbl th { color: var(--muted); font-weight: 600; font-size: 10px; text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--border); }
+.rec-tbl th:first-child, .rec-tbl td:first-child { text-align: left; }
+.rec-tbl td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--bg3); font-variant-numeric: tabular-nums; }
+.rec-tbl td.pos { color: var(--hit); font-weight: 700; } .rec-tbl td.neg { color: var(--miss); font-weight: 700; }
+.rec-tbl td.thin { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -119,6 +133,8 @@ tr:hover td { background: rgba(255,255,255,.02); }
 </header>
 
 <div id="statusBar"><div class="dot" id="statusDot"></div><span id="statusMsg">Loading…</span></div>
+
+<div id="recordSection" style="display:none"></div>
 
 <div id="summaryRow" style="display:none">
   <div class="tile">
@@ -195,7 +211,7 @@ const NFL_PROP_LABELS = {
 // ── NBA STAT MAPPINGS ──
 const NBA_PROP_TO_ESPN = {
   points:['PTS','points'], rebounds:['REB','rebounds'], assists:['AST','assists'],
-  threePointersMade:['FG3M','threePointersMade','3PM'],
+  threePointersMade:['3PT','FG3M','threePointersMade','3PM'],
   steals:['STL','steals'], blocks:['BLK','blocks'], turnovers:['TO','turnovers'],
 };
 const NBA_COMBO_COLS = {
@@ -207,18 +223,12 @@ const NBA_COMBO_COLS = {
 
 // ── NFL STAT MAPPINGS ──
 const NFL_STAT_MAP = {
-  passingYards:       ['passingYards','YDS','passing yards'],
-  passingTouchdowns:  ['passingTouchdowns','TD','passing touchdowns'],
-  passingAttempts:    ['passingAttempts','ATT'],
-  passingCompletions: ['completions','C/ATT'],
-  interceptions:      ['interceptions','INT'],
-  rushingYards:       ['rushingYards'],
-  rushingTouchdowns:  ['rushingTouchdowns'],
-  rushingAttempts:    ['rushingAttempts'],
-  receivingYards:     ['receivingYards'],
-  receptions:         ['receptions','REC'],
-  receivingTouchdowns:['receivingTouchdowns'],
-  targets:            ['targets','TGTS'],
+  passingYards:['passing.YDS'], passingTouchdowns:['passing.TD'],
+  passingAttempts:['passing.C/ATT.att'], passingCompletions:['passing.C/ATT'],
+  interceptions:['passing.INT'],
+  rushingYards:['rushing.YDS'], rushingTouchdowns:['rushing.TD'], rushingAttempts:['rushing.CAR'],
+  receivingYards:['receiving.YDS'], receptions:['receiving.REC'],
+  receivingTouchdowns:['receiving.TD'], targets:['receiving.TGTS'],
 };
 
 function getPropLabel(propKey) {
@@ -267,7 +277,10 @@ async function fetchBoxScores(dateStr, sport) {
     const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${espnSport}/scoreboard?dates=${d}`);
     if (!r.ok) return [];
     const data = await r.json();
-    return (data.events||[]).filter(e => e.status?.type?.completed);
+    const evs = data.events||[];
+    const done = evs.filter(e => e.status?.type?.completed);
+    done.total = evs.length;
+    return done;
   } catch(e) { return []; }
 }
 
@@ -281,12 +294,20 @@ async function fetchGameStats(espnEventId, sport) {
     for (const team of (data.boxscore?.players||[])) {
       for (const statCat of (team.statistics||[])) {
         const labels = statCat.labels||[];
+        const cat = statCat.name || '';
         for (const athlete of (statCat.athletes||[])) {
-          const name = (athlete.athlete?.displayName||'').toLowerCase();
+          const name = normName(athlete.athlete?.displayName||'');
           if (!name) continue;
-          if (!stats[name]) stats[name] = {};
+          const o = stats[name] || (stats[name] = {});
           (athlete.stats||[]).forEach((val,i) => {
-            if (labels[i]) stats[name][labels[i]] = parseFloat(val)||0;
+            const lab = labels[i]; if (!lab) return;
+            const str = String(val);
+            const m = str.match(/^(\d+)[\/-](\d+)$/);   // "3-8" or "21/32": made first, attempts second
+            const num = m ? parseFloat(m[1]) : parseFloat(str);
+            if (isNaN(num)) return;
+            const put = (k, v) => { if (cat) o[cat + '.' + k] = v; if (o[k] == null) o[k] = v; };
+            if (m) put(lab + '.att', parseFloat(m[2]));
+            put(lab, num);
           });
         }
       }
@@ -297,6 +318,7 @@ async function fetchGameStats(espnEventId, sport) {
 
 // ── GET ACTUAL STAT VALUE ──
 function getActualVal(pStats, propKey, sport) {
+  if (!pStats || !Object.keys(pStats).length) return null;   // DNP / no row = ungradable
   if (sport === 'NBA') {
     const comboCols = NBA_COMBO_COLS[propKey];
     if (comboCols) {
@@ -308,31 +330,60 @@ function getActualVal(pStats, propKey, sport) {
       }
       return total;
     }
-    const candidates = NBA_PROP_TO_ESPN[propKey] || [propKey];
-    for (const c of candidates) {
-      if (pStats[c] != null && !isNaN(pStats[c])) return parseFloat(pStats[c]);
-    }
-    return null;
-  } else {
-    // NFL
-    const candidates = NFL_STAT_MAP[propKey] || [propKey];
-    for (const c of candidates) {
+    for (const c of (NBA_PROP_TO_ESPN[propKey] || [propKey])) {
       if (pStats[c] != null && !isNaN(pStats[c])) return parseFloat(pStats[c]);
     }
     return null;
   }
+  for (const c of (NFL_STAT_MAP[propKey] || [propKey])) {
+    if (pStats[c] != null && !isNaN(pStats[c])) return parseFloat(pStats[c]);
+  }
+  // player is in the box score but has no row in that category = a real zero
+  return NFL_STAT_MAP[propKey] ? 0 : null;
 }
 
-// ── MATCH PLAYER NAME (fuzzy) ──
+// ── NAMES ──
+function normName(s) {
+  return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[.'’]/g,'').replace(/\b(jr|sr|ii|iii|iv)\b/g,'').replace(/\s+/g,' ').trim();
+}
 function matchPlayer(playerName, allPlayerStats) {
-  const lower = playerName.toLowerCase();
-  if (allPlayerStats[lower]) return lower;
-  const lastName = lower.split(' ').pop();
-  const firstName = lower.split(' ')[0];
-  return Object.keys(allPlayerStats).find(n =>
-    n === lower ||
-    (n.endsWith(' ' + lastName) && (n.startsWith(firstName[0]) || Math.abs(n.length - lower.length) < 4))
-  );
+  const n = normName(playerName);
+  if (allPlayerStats[n]) return n;
+  const parts = n.split(' ');
+  const last = parts[parts.length-1], fi = parts[0][0];
+  const c = Object.keys(allPlayerStats).filter(k => k.endsWith(' '+last) && k[0] === fi);
+  return c.length === 1 ? c[0] : undefined;   // ambiguous last name + initial = don't guess
+}
+
+// ── GRADE ONE PLAY (push = no result, hit/miss otherwise) ──
+function gradeOne(p, stats, sport) {
+  const propKey = p.propKey || p.category || '';
+  const line = parseFloat(p.line);
+  const dir = (p.direction||'OVER').toUpperCase();
+  if (!p.player || !propKey || isNaN(line)) return null;
+  const m = matchPlayer(p.player, stats);
+  if (!m) return null;
+  const v = getActualVal(stats[m], propKey, sport);
+  if (v === null) return null;
+  if (v === line) return { push: true, actualVal: v };
+  return { gradedHit: dir === 'OVER' ? v > line : v < line, actualVal: v };
+}
+
+// ── BOX SCORE CACHE (sport+date) ──
+const _boxCache = {};
+function getBox(sport, dateStr) {
+  const k = sport + dateStr;
+  if (!_boxCache[k]) _boxCache[k] = (async () => {
+    const games = await fetchBoxScores(dateStr, sport);
+    const stats = {};
+    await Promise.all(games.map(async g => {
+      const gs = await fetchGameStats(g.id, sport);
+      for (const [n, st] of Object.entries(gs)) stats[n] = Object.assign(stats[n]||{}, st);
+    }));
+    return { done: games.length, total: games.total || games.length, stats };
+  })();
+  return _boxCache[k];
 }
 
 // ── MAIN GRADING FUNCTION ──
@@ -363,46 +414,24 @@ async function runGrading(dateStr) {
   setStatus('running', `Found ${plays.length} ${activeSport} props — fetching box scores…`);
 
   // 2. Fetch box scores
-  const completedGames = await fetchBoxScores(dateStr, activeSport);
-  if (!completedGames.length) {
+  const box = await getBox(activeSport, dateStr);
+  if (!box.done) {
     setStatus('done', `${plays.length} props loaded — games not completed yet (check back later)`);
     allPlays = plays.map(p => ({ ...p, gradedHit: null, actualVal: null }));
     updateUI();
     return;
   }
 
-  setStatus('running', `Grading against ${completedGames.length} completed games…`);
+  setStatus('running', `Grading against ${box.done} completed games…`);
 
-  // 3. Build player stats map
-  const allPlayerStats = {};
-  await Promise.all(completedGames.map(async game => {
-    const gs = await fetchGameStats(game.id, activeSport);
-    for (const [name, stats] of Object.entries(gs)) {
-      if (!allPlayerStats[name]) allPlayerStats[name] = {};
-      Object.assign(allPlayerStats[name], stats);
-    }
-  }));
-
-  // 4. Grade each play
+  // 3. Grade each play
   let graded = 0, hits = 0;
   allPlays = plays.map(p => {
-    const play = { ...p };
-    const playerName = (play.player||'').toLowerCase();
-    const propKey = play.propKey || play.category || '';
-    const line = parseFloat(play.line);
-    const direction = (play.direction||'OVER').toUpperCase();
-    if (!playerName || !propKey || isNaN(line)) return play;
-
-    const matchedName = matchPlayer(playerName, allPlayerStats);
-    if (!matchedName) return play;
-
-    const actualVal = getActualVal(allPlayerStats[matchedName], propKey, activeSport);
-    if (actualVal === null) return play;
-
-    const hit = direction === 'OVER' ? actualVal > line : actualVal < line;
-    graded++;
-    if (hit) hits++;
-    return { ...play, gradedHit: hit, actualVal };
+    const g = gradeOne(p, box.stats, activeSport);
+    if (!g) return { ...p };
+    if (g.push) return { ...p, push: true, actualVal: g.actualVal };
+    graded++; if (g.gradedHit) hits++;
+    return { ...p, ...g };
   });
 
   const pct = graded > 0 ? Math.round(hits / graded * 100) : 0;
@@ -415,7 +444,7 @@ function updateUI() {
   const graded = allPlays.filter(p => p.gradedHit === true || p.gradedHit === false);
   const hits = graded.filter(p => p.gradedHit === true);
   const misses = graded.filter(p => p.gradedHit === false);
-  const pending = allPlays.filter(p => p.gradedHit === null || p.gradedHit === undefined);
+  const pending = allPlays.filter(p => (p.gradedHit === null || p.gradedHit === undefined) && !p.push);
   const total = graded.length;
   const hitPct = total > 0 ? Math.round(hits.length / total * 100) : 0;
 
@@ -504,6 +533,9 @@ function renderTable() {
     } else if (p.gradedHit === false) {
       resultHTML = `<span class="result-miss">❌ MISS</span>`;
       actualHTML = `<span class="actual-val">${p.actualVal != null ? p.actualVal.toFixed(1) : '—'} vs ${p.line}</span>`;
+    } else if (p.push) {
+      resultHTML = `<span class="result-pending">➖ PUSH</span>`;
+      actualHTML = `<span class="actual-val">${p.actualVal} vs ${p.line}</span>`;
     } else {
       resultHTML = `<span class="result-pending">⏳ Pending</span>`;
     }
@@ -527,11 +559,93 @@ function renderTable() {
   }).join('');
 }
 
+
+// ══ PERSISTENT RECORD ══
+// KV snapshots expire after 7 days, so every graded prop is copied into this browser's
+// localStorage the first time it can be graded. The record keeps growing from here.
+const LOG_KEY = 'propsGradeLog_v1';
+const etDate = ts => new Date(ts).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+function loadLog() { try { return JSON.parse(localStorage.getItem(LOG_KEY)||'null') || { plays:{}, done:{} }; } catch(e) { return { plays:{}, done:{} }; } }
+function saveLog(l) { try { localStorage.setItem(LOG_KEY, JSON.stringify(l)); } catch(e) {} }
+
+async function refreshLog() {
+  const log = loadLog(), today = etDate(Date.now());
+  let added = 0, snaps = 0;
+  const note = m => { window._recMsg = m; const el = document.getElementById('recStatus'); if (el) el.textContent = m; };
+  for (let back = 0; back <= 8; back++) {
+    const sd = new Date(Date.now() - back*86400000).toISOString().split('T')[0];
+    note(`Checking snapshot ${sd}…`);
+    const snap = await fetchSnapshot(sd);
+    if (!snap || !snap.plays?.length) continue;
+    snaps++;
+    // Snapshots are keyed by UTC date; group each play by the ET date it was saved so evening scans grade against the right slate.
+    const groups = {};
+    for (const p of snap.plays) {
+      const sport = (p.sport||'NBA').toUpperCase();
+      if (sport !== 'NBA' && sport !== 'NFL') continue;
+      const d = p.savedAt ? etDate(p.savedAt) : sd;
+      (groups[sport+'|'+d] = groups[sport+'|'+d] || []).push(p);
+    }
+    for (const [gk, plays] of Object.entries(groups)) {
+      const [sport, d] = gk.split('|');
+      if (d >= today || log.done[gk]) continue;          // today's games aren't over; finished dates are done
+      note(`Grading ${sport} ${d}…`);
+      const box = await getBox(sport, d);
+      for (const p of plays) {
+        const propKey = p.propKey || p.category || '';
+        const key = [d, sport, p.player, propKey, p.line, (p.direction||'OVER').toUpperCase()].join('|');
+        if (log.plays[key]) continue;
+        const g = gradeOne(p, box.stats, sport);
+        if (!g || g.push) continue;
+        log.plays[key] = { d, s: sport, k: propKey, dir: (p.direction||'OVER').toUpperCase(), line: +p.line,
+          rate: p.rate == null ? null : +p.rate, bc: p.bookCount || 0, odds: typeof p.bestOdds === 'number' ? p.bestOdds : null, hit: g.gradedHit ? 1 : 0 };
+        added++;
+      }
+      if (box.done > 0 && box.done === box.total) log.done[gk] = Date.now();
+    }
+  }
+  saveLog(log);
+  note(snaps ? `Updated — ${added} newly graded props logged` : 'No snapshots found in the last 8 days — run a scan on the props page first');
+  return added;
+}
+
+function renderRecord() {
+  const el = document.getElementById('recordSection');
+  const rows = Object.values(loadLog().plays);
+  el.style.display = 'block';
+  const head = '<h2>Running record · all logged days <span id="recStatus" style="text-transform:none;letter-spacing:0;margin-left:8px">' + esc(window._recMsg||'') + '</span></h2>';
+  if (!rows.length) { el.innerHTML = head + '<div class="rec-note">Nothing graded yet. Props are graded the day after they are scanned, once the games are final.</div>'; return; }
+  const labels = Object.assign({}, NBA_PROP_LABELS, NFL_PROP_LABELS);
+  const unit = r => r.hit ? (r.odds && Math.abs(r.odds) >= 100 ? (r.odds > 0 ? r.odds/100 : 100/Math.abs(r.odds)) : 0.9091) : -1;
+  const agg = arr => { const n = arr.length, h = arr.filter(r => r.hit).length, u = arr.reduce((a,r) => a + unit(r), 0);
+    return { n, pct: n ? h/n*100 : 0, moe: n ? 196*Math.sqrt((h/n)*(1-h/n)/n) : 0, u, roi: n ? u/n*100 : 0 }; };
+  const tier = (rs, defs) => defs.map(([lab, f]) => [lab, rs.filter(f)]).filter(([, a]) => a.length);
+  const table = (title, groups) => `<table class="rec-tbl"><caption>${title}</caption><tr><th></th><th>N</th><th>HIT%</th><th>±</th><th>UNITS</th><th>ROI</th></tr>` +
+    groups.map(([lab, arr]) => { const a = agg(arr);
+      return `<tr><td>${esc(lab)}</td><td>${a.n}</td><td>${a.pct.toFixed(1)}</td><td class="thin">${a.moe.toFixed(0)}</td><td class="${a.u>=0?'pos':'neg'}">${a.u>=0?'+':''}${a.u.toFixed(1)}</td><td class="${a.roi>=0?'pos':'neg'}">${a.roi>=0?'+':''}${a.roi.toFixed(1)}%</td></tr>`; }).join('') + '</table>';
+  const R = n => r => r.rate != null && r.rate >= n[0] && r.rate < n[1];
+  const tot = agg(rows);
+  const days = new Set(rows.map(r => r.d)).size;
+  const byType = {}; rows.forEach(r => (byType[r.k] = byType[r.k] || []).push(r));
+  el.innerHTML = head +
+    `<div class="rec-head">${tot.n} graded · ${tot.pct.toFixed(1)}% hit (±${tot.moe.toFixed(1)}) · <span style="color:${tot.u>=0?'var(--hit)':'var(--miss)'}">${tot.u>=0?'+':''}${tot.u.toFixed(1)}u (${tot.roi>=0?'+':''}${tot.roi.toFixed(1)}% ROI)</span></div>` +
+    `<div class="rec-note">${days} day${days===1?'':'s'} logged. Break-even is 52.4% at -110; units use each prop's best listed price (assumed -110 if missing), 1u flat. ± is the 95% margin of error on hit% — below roughly 300 props, treat any tier as noise.</div>` +
+    '<div class="rec-grid">' +
+    table('By hit-rate tier', tier(rows, [['90%+', R([90,101])], ['80–89%', R([80,90])], ['70–79%', R([70,80])], ['60–69%', R([60,70])], ['<60%', r => r.rate != null && r.rate < 60], ['no stats', r => r.rate == null]])) +
+    table('By book count', tier(rows, [['40+', r => r.bc >= 40], ['25–39', r => r.bc >= 25 && r.bc < 40], ['10–24', r => r.bc >= 10 && r.bc < 25], ['<10', r => r.bc < 10]])) +
+    table('By direction', tier(rows, [['OVER', r => r.dir === 'OVER'], ['UNDER', r => r.dir === 'UNDER']])) +
+    table('By sport', tier(rows, [['NBA', r => r.s === 'NBA'], ['NFL', r => r.s === 'NFL']])) +
+    table('By prop type', Object.entries(byType).sort((a,b) => b[1].length - a[1].length).map(([k, a]) => [labels[k]||k, a])) +
+    '</div>';
+}
+
 // Auto-select sport from hash (#NFL) and run
 (function() {
   const hash = (window.location.hash || '').replace('#','').toUpperCase();
   if (hash === 'NFL') setSport('NFL');
   else runGrading(document.getElementById('datePicker').value);
+  renderRecord();
+  refreshLog().then(renderRecord).catch(e => { const el = document.getElementById('recStatus'); if (el) el.textContent = 'Log refresh failed: ' + e.message; });
 })();
 </script>
 </body>
