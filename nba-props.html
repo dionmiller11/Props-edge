@@ -893,7 +893,7 @@ async function runScan(){
     const mbEl=document.getElementById('minBooks');
     const isOA=dataSource==='Odds API';
     if(mbEl){ mbEl.max='30'; mbEl.value='25'; }
-    renderTable(); updateSummary();
+    renderTable();
     // Update status to show filtered count
     const minBooksVal = parseInt(document.getElementById('minBooks')?.value)||1;
     const filteredCount = allData.filter(p=>(p.bookCount||0)>=minBooksVal).length;
@@ -932,6 +932,7 @@ function renderTable(){
   const _isOddsApi=dataSource==='Odds API';
   const minBooks=parseInt(document.getElementById('minBooks')?.value)||1;
   let data=allData.filter(p=>{if(allowedProps&&!allowedProps.includes(p.propKey))return false;if((p.bookCount||0)<minBooks)return false;if(!p.noStats&&(p.rate||0)<minRate)return false;if(edgeOnly&&!p.hotStreak&&(p.streak||0)<3)return false;if(dirFilter!=='all'&&p.direction!==dirFilter)return false;if(teamFilter!=='all'&&p.team!==teamFilter)return false;if(timeFilter==='early'&&p.gameTime&&toHr(p.gameTime)>=17)return false;if(timeFilter==='night'&&p.gameTime&&toHr(p.gameTime)<17)return false;if(b2bOnly&&!p.b2b)return false;if(searchQuery&&!p.player.toLowerCase().includes(searchQuery))return false;return true;});
+  try{updateSummary(data);}catch(e){}   // tiles follow the same filters as the table (tab, books, rate, direction, team)
   if(allData.length){const sb=document.getElementById('statusBar');if(sb&&sb.className.includes('done')){const ts=new Date().toLocaleTimeString();sb.innerHTML='✅ '+data.length+' of '+allData.length+' NBA props (MIN BOOKS '+minBooks+'+) — '+ts;}}
   data=[...data].sort((a,b)=>{if(sortBy==='books')return(b.bookCount||0)-(a.bookCount||0);/* bookCount set at scan time */if(sortBy==='streak')return(b.streak||0)-(a.streak||0);if(sortBy==='weighted')return(b.weightedRate||b.rate||0)-(a.weightedRate||a.rate||0);if(sortBy==='edge')return(b.rate>=90?3:b.rate>=80?2:1)-(a.rate>=90?3:a.rate>=80?2:1);if(sortBy==='time')return toHr(a.gameTime)-toHr(b.gameTime);return(b.rate||0)-(a.rate||0);});
   if(!data.length){tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><div class="empty-icon">🔍</div><p>No props at ${minRate}%+.<br>${allData.length===0?'Run the scan first.':'Try lowering the rate or changing filters.'}</p></div></td></tr>`;return;}
@@ -960,24 +961,25 @@ function renderTable(){
     return`<tr class="${p.b2b?'b2b-fade':''}"><td><div class="player-name">${esc(p.player)}<span class="lm-badge">NBA</span>${p.b2b?'<span class="b2b-badge">⚠️ B2B</span>':''}</div><div class="sub-text">${esc(p.team)} vs ${esc(p.opposingTeam||'—')}${timeStr}</div></td><td class="hide-mobile"><span style="color:var(--muted);font-size:11px">${esc(p.team)}</span></td><td><span class="prop-type ${ip?'pitcher':''}">${esc(p.prop)}</span></td><td>${lineHtml}</td><td><span class="hit-rate ${ip?'purple':rc}">${rate===null?'N/A':rate+'%'}</span> <span style="font-size:10px;font-weight:700;color:${dc}">${dir==='OVER'?'▲':'▼'}</span><br>${p.trend?`<span style="font-size:10px;font-weight:700;color:${p.trend==='▲'?'var(--accent2)':'var(--miss)'}">${p.trend}${p.weightedRate}% wtd</span><br>`:''}<span style="font-size:10px;color:var(--muted)">${rate===null?'no stats':''+p.hits+'/'+p.games+' '+dir}</span></td><td>${spark}</td><td class="hide-mobile-sm"><span style="font-size:10px;color:var(--muted)">${esc(p.matchupNote||'—')}${defBadge(p.opposingTeam)}</span></td><td class="hide-mobile-sm">${st}</td><td class="hide-mobile-sm"><span class="edge-badge ${ip?'purple':ecFinal}" ${_cs==='sharp'?'style=\\"background:rgba(255,215,0,.2);color:var(--gold);border-color:rgba(255,215,0,.4)\\"':''}>${el}</span></td><td class="hide-mobile-sm mse-col">${renderMSECell(p)}</td><td><button class="add-parlay-btn" id="pb-${esc(p.player+p.prop)}" onclick='addToParlay(${JSON.stringify({player:p.player,team:p.team,prop:p.prop,line:p.line,direction:dir,rate:p.rate,sport:"NBA"})})'>+</button> <button class="add-parlay-btn" style="margin-left:3px;background:rgba(0,212,255,.1);color:var(--accent);border-color:rgba(0,212,255,.2)" onclick='addToSGP({player:p.player,team:p.team,prop:p.prop,line:p.line,direction:dir,rate:p.rate,sport:"NBA",propType:p.propType||p.prop})' title="Add to SGP">🎰</button></td><td><button class="add-parlay-btn" onclick="logBet(${JSON.stringify(p).replace(/"/g,'&quot;')})" title="Log to Bet Tracker">📋</button></td></tr>`;
   }).join('');
 }
-function updateSummary(){
+function updateSummary(rows){
+  const src=rows||allData;
   const m=parseInt(document.getElementById('minRate').value)||70;
   // statsBlocked is a global set at scan time
   if (statsBlocked) {
     // Stats unavailable — show book consensus metrics instead
-    document.getElementById('s-total').textContent = allData.length;
+    document.getElementById('s-total').textContent = src.length;
     document.getElementById('s-total-lbl').textContent = 'TOTAL LINES';
-    const highConsensus = allData.filter(p=>(p.overBookCount||0)+(p.underBookCount||0)>=16);
+    const highConsensus = src.filter(p=>(p.overBookCount||0)+(p.underBookCount||0)>=16);
     document.getElementById('s-fire').textContent = highConsensus.length;
     document.getElementById('s-fire-lbl').textContent = '📚 16+ BOOKS';
-    const favOver = allData.filter(p=>(p.overBookCount||0)>(p.underBookCount||0)&&(p.overBookCount||0)>=10);
+    const favOver = src.filter(p=>(p.overBookCount||0)>(p.underBookCount||0)&&(p.overBookCount||0)>=10);
     document.getElementById('s-strong').textContent = favOver.length;
     document.getElementById('s-strong-lbl').textContent = '▲ OVER LEAN';
-    const favUnder = allData.filter(p=>(p.underBookCount||0)>(p.overBookCount||0)&&(p.underBookCount||0)>=10);
+    const favUnder = src.filter(p=>(p.underBookCount||0)>(p.overBookCount||0)&&(p.underBookCount||0)>=10);
     document.getElementById('s-pitchers').textContent = favUnder.length;
     document.getElementById('s-pitchers-lbl').textContent = '▼ UNDER LEAN';
   } else {
-    const q=allData.filter(p=>!p.noStats&&(p.rate||0)>=m);
+    const q=src.filter(p=>!p.noStats&&(p.rate||0)>=m);
     document.getElementById('s-total').textContent=q.length;
     document.getElementById('s-total-lbl').textContent='TOTAL EDGES';
     document.getElementById('s-fire').textContent=q.filter(p=>(p.rate||0)>=90).length;
